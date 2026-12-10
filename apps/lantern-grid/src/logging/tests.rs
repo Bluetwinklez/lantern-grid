@@ -48,8 +48,8 @@ fn directives_follow_env_logger_and_the_most_specific_one_wins() {
     assert_eq!(Filter::parse("naga").level_for("naga::front"), LevelFilter::Trace);
     assert_eq!(Filter::parse("naga").level_for("eframe"), LevelFilter::Error);
     // Levels are case-insensitive and surrounding blanks are ignored.
-    assert_eq!(Filter::parse(" WARN , lantern-grid = Debug ").level_for("lantern_grid"), LevelFilter::Debug);
-    assert_eq!(Filter::parse(" WARN , lantern-grid = Debug ").level_for("eframe"), LevelFilter::Warn);
+    assert_eq!(Filter::parse(" WARN , lantern_grid = Debug ").level_for("lantern_grid"), LevelFilter::Debug);
+    assert_eq!(Filter::parse(" WARN , lantern_grid = Debug ").level_for("eframe"), LevelFilter::Warn);
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn hostile_specs_never_panic_and_fall_back_sensibly() {
         &many,
     ] {
         let f = Filter::parse(spec);
-        for target in ["", "lantern-grid", "🦀", "a::b", "*"] {
+        for target in ["", "lantern_grid", "🦀", "a::b", "*"] {
             let _ = f.level_for(target);
         }
         let _ = f.max();
@@ -118,8 +118,8 @@ fn timestamps_are_utc_with_milliseconds() {
 #[test]
 fn a_line_carries_time_level_thread_target_and_message() {
     assert_eq!(
-        format_line("2026-10-08T07:59:17.728Z", log::Level::Warn, "main", "lantern-grid", "book.xlsx: file not found"),
-        "2026-10-08T07:59:17.728Z WARN  [main] lantern-grid: book.xlsx: file not found\n"
+        format_line("2026-10-08T07:59:17.728Z", log::Level::Warn, "main", "lantern_grid", "book.xlsx: file not found"),
+        "2026-10-08T07:59:17.728Z WARN  [main] lantern_grid: book.xlsx: file not found\n"
     );
     // A multi-line message keeps its lines; the record still ends in one newline.
     assert!(format_line("t", log::Level::Error, "w", "x", "a\nb\n").ends_with("x: a\nb\n"));
@@ -223,19 +223,19 @@ fn the_logger_filters_records_and_writes_them_to_the_attached_file() {
     use log::Log;
     let dir = temp_dir("logger");
     let logger = AppLogger::new(Filter::parse(DEFAULT_FILTER), false);
-    record(&logger, log::Level::Info, "lantern-grid", "before the settings directory");
+    record(&logger, log::Level::Info, "lantern_grid", "before the settings directory");
     record(&logger, log::Level::Info, "wgpu_core::device", "too chatty");
     let path = logger.attach_dir(&dir).expect("attach");
     assert_eq!(path, dir.join(LOG_FILE));
     record(&logger, log::Level::Warn, "wgpu_hal::vulkan", "a real warning");
-    record(&logger, log::Level::Error, "lantern-grid", "internal error: boom");
-    record(&logger, log::Level::Debug, "lantern-grid", "below info");
+    record(&logger, log::Level::Error, "lantern_grid", "internal error: boom");
+    record(&logger, log::Level::Debug, "lantern_grid", "below info");
     let text = read(&path);
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 3, "{text}");
-    assert!(lines[0].contains(" INFO  [") && lines[0].ends_with("lantern-grid: before the settings directory"), "{text}");
+    assert!(lines[0].contains(" INFO  [") && lines[0].ends_with("lantern_grid: before the settings directory"), "{text}");
     assert!(lines[1].ends_with("wgpu_hal::vulkan: a real warning"), "{text}");
-    assert!(lines[2].contains(" ERROR [") && lines[2].ends_with("lantern-grid: internal error: boom"), "{text}");
+    assert!(lines[2].contains(" ERROR [") && lines[2].ends_with("lantern_grid: internal error: boom"), "{text}");
     assert!(logger.enabled(&log::Metadata::builder().level(log::Level::Info).target("lantern_grid_ui_egui").build()));
     assert!(!logger.enabled(&log::Metadata::builder().level(log::Level::Info).target("naga").build()));
     // Attaching again rotates: the first log becomes `.1`.
@@ -254,7 +254,7 @@ fn records_from_many_threads_are_whole_lines() {
             let l = std::sync::Arc::clone(&logger);
             std::thread::spawn(move || {
                 for i in 0..100 {
-                    record(&l, log::Level::Info, "lantern-grid", &format!("thread {t} record {i}"));
+                    record(&l, log::Level::Info, "lantern_grid", &format!("thread {t} record {i}"));
                 }
             })
         })
@@ -264,7 +264,7 @@ fn records_from_many_threads_are_whole_lines() {
     }
     let text = read(&path);
     assert_eq!(text.lines().count(), 800);
-    assert!(text.lines().all(|l| l.contains(" lantern-grid: thread ")), "{text}");
+    assert!(text.lines().all(|l| l.contains(" lantern_grid: thread ")), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -293,7 +293,7 @@ fn a_poisoned_sink_still_logs() {
     .join();
     assert!(logger.sink.is_poisoned());
     let path = logger.attach_dir(&dir).expect("attach");
-    record(&logger, log::Level::Warn, "lantern-grid", "after the poison");
-    assert!(read(&path).contains("lantern-grid: after the poison"));
+    record(&logger, log::Level::Warn, "lantern_grid", "after the poison");
+    assert!(read(&path).contains("lantern_grid: after the poison"));
     let _ = std::fs::remove_dir_all(&dir);
 }

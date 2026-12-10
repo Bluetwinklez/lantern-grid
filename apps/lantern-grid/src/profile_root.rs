@@ -276,7 +276,7 @@ fn validate_for(
         && id.to_string_lossy().as_ref() != lantern_grid_ui_egui::channel::NIGHTLY_PACKAGE_ID
     {
         // `packaging/linux/flatpak-bundle.sh` builds Lantern Grid Nightly as its own Flatpak
-        // (`io.github.bluetwinklez.lantern-grid.nightly`), whose sandbox is already a private home, so that one
+        // (`io.github.bluetwinklez.lantern_grid.nightly`), whose sandbox is already a private home, so that one
         // instance may carry a profile. Any other, the stable app's included, could point it at
         // another installation's tree; these rows are otherwise native tar/app-bundle launches.
         return Err(format!(
@@ -495,7 +495,7 @@ mod tests {
             (lantern_grid_ui_egui::channel::NIGHTLY_PACKAGE_ID, true),
             // The stable Flatpak, and a lookalike that only shares the prefix, stay refused.
             ("io.github.bluetwinklez.lantern-grid", false),
-            ("io.github.bluetwinklez.lantern-grid.nightly-v1", false),
+            ("io.github.bluetwinklez.lantern_grid.nightly-v1", false),
             ("io.github.other.Lantern Grid", false),
         ] {
             fixture.env.insert("FLATPAK_ID".into(), id.into());

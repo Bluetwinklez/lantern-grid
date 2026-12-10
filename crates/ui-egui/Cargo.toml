@@ -12,7 +12,7 @@ workspace = true
 [dependencies]
 # The UI runtime that hosts this egui UI (`src/framework.rs`) and the framework dialogs, from the
 # one lantern-libs revision every lantern-libs dependency uses (see the root Cargo.toml).
-lantern-ui = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7" }
+lantern-ui = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d" }
 lantern-behavior = { workspace = true }
 lantern-host = { workspace = true }
 lantern-keymap = { workspace = true }

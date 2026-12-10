@@ -31,29 +31,29 @@ lantern-grid-math = { path = "crates/math" }
 # ui-egui, lantern-print in the app, lantern-web-api and lantern-web-host in the web app) comes from one
 # lantern-libs revision.
 # lantern-update: app-specific pretend versions apply to startup and manual checks.
-lantern-update = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.1.0", features = ["ui"] }
+lantern-update = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0", features = ["ui"] }
 # PDF RunLength encoding; this revision also fixes the vendored JBIG2 dependency for Git consumers.
-lantern-pdfkit = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0", default-features = false }
-lantern-stream-codecs = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
+lantern-pdfkit = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0", default-features = false }
+lantern-stream-codecs = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
 # Compound files ([MS-CFB]) and password-encrypted OOXML packages ([MS-OFFCRYPTO]).
-lantern-cfb = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
-lantern-offcrypto = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
-lantern-ods = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
+lantern-cfb = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
+lantern-offcrypto = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
+lantern-ods = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
 # OPC zip packages (parts, relationships, the zip writer) under `crates/xlsx/src/package.rs`.
-lantern-opc = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
+lantern-opc = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
 # Delimited text (CSV, TSV) and SYLK; `crates/xlsx/src/csv.rs` and `crates/engine/src/io/sylk.rs`
 # turn them into workbooks.
-lantern-csv = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
-lantern-math = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
+lantern-csv = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
+lantern-math = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
 # The native JSON workbook (`.json`, `.scjson`): read, written, and kept newer macros written back.
-lantern-lantern-grid-format = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
+lantern-lantern-grid-format = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
 # Excel 97-2003 (.xls, BIFF8) workbooks; `crates/xlsx/src/xls.rs` maps them onto the model.
 # SpreadsheetML worksheet/drawing/string/package XML; workbook model mapping stays in lantern-grid-xlsx.
-lantern-xlsx = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
-lantern-xml = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
-lantern-xls = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
-lantern-drawingml = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
-lantern-mcp-server = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.1.0" }
+lantern-xlsx = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
+lantern-xml = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
+lantern-xls = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
+lantern-drawingml = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
+lantern-mcp-server = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0" }
 
 # foundation
 thiserror = "2"
@@ -95,15 +95,15 @@ skrifa = { version = "0.44", default-features = false, features = ["std"] }
 epaint_default_fonts = "0.37"
 # One native window per workbook: the window list, Window menu titles and the immediate-viewport
 # driver. Same lantern-libs revision as lantern-update above.
-lantern-window = { version = "0.1.0", git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", default-features = false, features = ["ui"] }
+lantern-window = { version = "0.1.0", git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", default-features = false, features = ["ui"] }
 # The UI runtime Lantern Grid's egui UI is hosted by (`crates/ui-egui/src/framework.rs`): who the app is
 # to the framework's dialogs, the runtime's key bindings, the theme mode, window placement and the
 # printer controls. Same lantern-libs revision as above.
-lantern-behavior = { version = "0.1.0", git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7" }
-lantern-host = { version = "0.1.0", git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7" }
-lantern-keymap = { version = "0.1.0", git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7" }
-lantern-theme = { version = "0.1.0", git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7" }
-lantern-print = { version = "0.1.0", git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", features = ["ui"] }
+lantern-behavior = { version = "0.1.0", git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d" }
+lantern-host = { version = "0.1.0", git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d" }
+lantern-keymap = { version = "0.1.0", git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d" }
+lantern-theme = { version = "0.1.0", git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d" }
+lantern-print = { version = "0.1.0", git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", features = ["ui"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -13,11 +13,11 @@ use std::sync::atomic::{AtomicU8, Ordering};
 /// The stable window/Wayland app id, matching the `.desktop` file and the hicolor icon name.
 pub const APP_ID: &str = "io.github.bluetwinklez.lantern-grid";
 /// The nightly window id and Windows AUMID.
-pub const NIGHTLY_APP_ID: &str = "io.github.bluetwinklez.lantern-grid.nightly-v1";
+pub const NIGHTLY_APP_ID: &str = "io.github.bluetwinklez.lantern_grid.nightly-v1";
 /// The nightly Flatpak package (and macOS bundle) identity, `packaging/linux/flatpak-bundle.sh`.
 /// A different string from [`NIGHTLY_APP_ID`] on purpose: inside its sandbox the Flatpak names the
 /// window after the package id, which is what its `.desktop` file and portal entry carry.
-pub const NIGHTLY_PACKAGE_ID: &str = "io.github.bluetwinklez.lantern-grid.nightly";
+pub const NIGHTLY_PACKAGE_ID: &str = "io.github.bluetwinklez.lantern_grid.nightly";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channel {
@@ -127,10 +127,10 @@ mod tests {
     #[test]
     fn the_two_channels_have_distinct_ids_and_names() {
         assert_eq!(id_for(Channel::Stable), "io.github.bluetwinklez.lantern-grid");
-        assert_eq!(id_for(Channel::NightlyV1), "io.github.bluetwinklez.lantern-grid.nightly-v1");
+        assert_eq!(id_for(Channel::NightlyV1), "io.github.bluetwinklez.lantern_grid.nightly-v1");
         assert_ne!(id_for(Channel::Stable), id_for(Channel::NightlyV1));
         // Three strings, not two: the Flatpak package id is not the window id, and neither is stable's.
-        assert_eq!(NIGHTLY_PACKAGE_ID, "io.github.bluetwinklez.lantern-grid.nightly");
+        assert_eq!(NIGHTLY_PACKAGE_ID, "io.github.bluetwinklez.lantern_grid.nightly");
         assert_ne!(NIGHTLY_PACKAGE_ID, id_for(Channel::NightlyV1));
         assert_ne!(NIGHTLY_PACKAGE_ID, id_for(Channel::Stable));
         assert_eq!(name_for(Channel::Stable), "Lantern Grid");
