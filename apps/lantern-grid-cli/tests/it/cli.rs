@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 fn bin() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_lantern_grid-cli"))
+    Command::new(env!("CARGO_BIN_EXE_lantern-grid-cli"))
 }
 
 fn run(args: &[&str]) -> Output {
