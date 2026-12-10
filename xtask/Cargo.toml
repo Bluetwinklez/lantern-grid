@@ -1,0 +1,21 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Lantern Grid workspace tooling: cargo xtask ci | layers | assets | wasm | parity | i18n-report | bench | version | stats | ico"
+
+[lints]
+workspace = true
+
+[features]
+# `cargo xtask parity` reads the command catalog from the engine. CI steps that only need the
+# version or the layer/asset checks run with --no-default-features and skip compiling it.
+default = ["engine"]
+engine = ["dep:lantern-grid-engine"]
+
+[dependencies]
+serde_json = { workspace = true }
+lantern-grid-engine = { workspace = true, optional = true }

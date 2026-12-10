@@ -1,0 +1,13 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "lantern-grid-numfmt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lantern Grid number formats: Excel format codes, General display, TEXT()"
+
+[lints]
+workspace = true
+
+[dependencies]
+lantern-grid-core = { workspace = true }

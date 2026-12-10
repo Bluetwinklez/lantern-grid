@@ -1,0 +1,16 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "lantern-grid-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lantern Grid MCP server: JSON-RPC 2.0 over stdio, driving a running app or a headless session"
+
+[lints]
+workspace = true
+
+[dependencies]
+lantern-mcp-server = { workspace = true }
+lantern-grid-engine = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }

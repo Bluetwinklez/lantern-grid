@@ -1,0 +1,16 @@
+*~
+plan/
+/target
+/dist
+/corpus
+/log
+.DS_Store
+/.claude/
+/target-*/
+/lantern-fonts/
+
+# Checked out inside the workspace by the shared nightly workflows (lantern-common-actions).
+/.nightly-tools
+/.nightly-input
+/lantern-i18n
+__pycache__/

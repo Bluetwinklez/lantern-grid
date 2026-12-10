@@ -1,0 +1,36 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "lantern-grid-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lantern Grid engine: sessions, commands, history, clipboard, fill, sort, filter"
+
+[lints]
+workspace = true
+
+[dependencies]
+lantern-grid-core = { workspace = true }
+lantern-grid-numfmt = { workspace = true }
+lantern-grid-formula = { workspace = true }
+lantern-grid-functions = { workspace = true }
+lantern-grid-model = { workspace = true }
+lantern-grid-calc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+web-time = { workspace = true }
+thiserror = { workspace = true }
+log = { workspace = true }
+lantern-grid-xlsx = { workspace = true }
+lantern-csv = { workspace = true }
+lantern-lantern-grid-format = { workspace = true }
+lantern-grid-chart = { workspace = true }
+lantern-grid-pdf = { workspace = true }
+lantern-grid-math = { workspace = true }
+image = { workspace = true }
+unicode-segmentation = "=1.13.3"
+
+[dev-dependencies]
+lantern-grid-xlsx = { workspace = true, features = ["test-support"] }
+lantern-grid-model = { workspace = true, features = ["test-support"] }
+zip = { workspace = true }

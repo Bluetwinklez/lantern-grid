@@ -1,0 +1,39 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "lantern-grid-xlsx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lantern Grid file formats: XLSX (SpreadsheetML) and CSV import/export"
+
+[lints]
+workspace = true
+
+[features]
+# Builds password-encrypted workbooks in code for other crates' tests (a dev-dependency feature;
+# never enabled in a shipped build).
+test-support = []
+
+[dependencies]
+lantern-grid-core = { workspace = true }
+lantern-grid-formula = { workspace = true }
+lantern-grid-math = { workspace = true }
+lantern-grid-model = { workspace = true }
+lantern-cfb = { workspace = true }
+lantern-csv = { workspace = true }
+lantern-drawingml = { workspace = true }
+lantern-math = { workspace = true }
+lantern-ods = { workspace = true }
+lantern-offcrypto = { workspace = true }
+lantern-opc = { workspace = true }
+lantern-xls = { workspace = true }
+lantern-xml = { workspace = true }
+lantern-xlsx = { workspace = true }
+thiserror = { workspace = true }
+quick-xml = { workspace = true }
+zip = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+# Every registered function name, for the formula file-spelling test.
+lantern-grid-functions = { workspace = true }

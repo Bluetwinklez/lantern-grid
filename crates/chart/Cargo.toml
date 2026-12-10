@@ -1,0 +1,17 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "lantern-grid-chart"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lantern Grid charts: data resolution, layout into toolkit-free primitives, sparklines and a small rasteriser"
+
+[lints]
+workspace = true
+
+[dependencies]
+lantern-grid-core = { workspace = true }
+lantern-grid-model = { workspace = true }
+lantern-grid-calc = { workspace = true }
+lantern-grid-numfmt = { workspace = true }
+serde = { workspace = true }

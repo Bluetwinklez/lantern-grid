@@ -1,0 +1,25 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "lantern-grid-model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lantern Grid document model: workbooks, sheets, cells, styles, tables, charts"
+
+[lints]
+workspace = true
+
+[features]
+# Counts work for other crates' growth tests (a dev-dependency feature; never enabled in a
+# shipped build).
+test-support = []
+
+[dependencies]
+lantern-grid-core = { workspace = true }
+sha1 = { workspace = true }
+sha2 = { workspace = true }
+lantern-grid-formula = { workspace = true }
+lantern-grid-math = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

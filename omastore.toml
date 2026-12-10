@@ -1,0 +1,12 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+kind = "app"
+categories = ["Office"]
+icon = "assets/app-icon/hicolor/256x256/apps/io.github.bluetwinklez.lantern-grid.png"
+
+[linux.x86_64]
+asset = "lantern-grid-{version}-linux-x86_64.tar.gz"
+exec = "lantern-grid-{version}-linux-x86_64/bin/lantern-grid"
+
+[linux.aarch64]
+asset = "lantern-grid-{version}-linux-aarch64.tar.gz"
+exec = "lantern-grid-{version}-linux-aarch64/bin/lantern-grid"

@@ -1,0 +1,18 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "lantern-grid-calc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lantern Grid calculation engine: dependency graph, recalculation, evaluator, dynamic arrays"
+
+[lints]
+workspace = true
+
+[dependencies]
+lantern-grid-core = { workspace = true }
+lantern-grid-formula = { workspace = true }
+lantern-grid-functions = { workspace = true }
+lantern-grid-numfmt = { workspace = true }
+lantern-grid-model = { workspace = true }
+log = { workspace = true }

@@ -1,0 +1,14 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "lantern-grid-functions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lantern Grid worksheet function library: math, statistics, text, dates, lookup, financial, engineering"
+
+[lints]
+workspace = true
+
+[dependencies]
+lantern-grid-core = { workspace = true }
+regex = { workspace = true }

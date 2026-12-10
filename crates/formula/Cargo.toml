@@ -1,0 +1,15 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "lantern-grid-formula"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lantern Grid formula language: lexer, parser, printer and reference adjustment"
+
+[lints]
+workspace = true
+
+[dependencies]
+lantern-grid-core = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }

@@ -1,0 +1,150 @@
+{
+  "id": "lantern-grid",
+  "name": "Lantern Grid",
+  "upgradeCode": "459760BC-F5B4-54B8-B3DF-9BEB22DF01D6",
+  "sources": [
+    "lantern-grid.wxs"
+  ],
+  "icon": "assets/app-icon/lantern-grid.ico",
+  "localization": [],
+  "extensions": [],
+  "payloads": [
+    "lantern-grid-cli.exe",
+    "lantern-grid.exe"
+  ],
+  "registry": [
+    [
+      "-1",
+      "Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\lantern-grid.exe",
+      "",
+      "[#LanternGridExe]"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\LanternGrid.Workbook",
+      "",
+      "Lantern Grid Workbook"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\LanternGrid.Workbook\\DefaultIcon",
+      "",
+      "\"[#LanternGridExe]\",0"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\LanternGrid.Workbook\\shell\\open\\command",
+      "",
+      "\"[#LanternGridExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\LanternGrid.TextData",
+      "",
+      "Lantern Grid Text Data"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\LanternGrid.TextData\\DefaultIcon",
+      "",
+      "\"[#LanternGridExe]\",0"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\LanternGrid.TextData\\shell\\open\\command",
+      "",
+      "\"[#LanternGridExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.xlsx\\OpenWithProgids",
+      "LanternGrid.Workbook",
+      "LanternGrid.Workbook"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.xlsm\\OpenWithProgids",
+      "LanternGrid.Workbook",
+      "LanternGrid.Workbook"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.xlsb\\OpenWithProgids",
+      "LanternGrid.Workbook",
+      "LanternGrid.Workbook"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.ods\\OpenWithProgids",
+      "LanternGrid.Workbook",
+      "LanternGrid.Workbook"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.csv\\OpenWithProgids",
+      "LanternGrid.TextData",
+      "LanternGrid.TextData"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.tsv\\OpenWithProgids",
+      "LanternGrid.TextData",
+      "LanternGrid.TextData"
+    ],
+    [
+      "-1",
+      "Software\\Lantern Grid\\Capabilities",
+      "ApplicationName",
+      "Lantern Grid"
+    ],
+    [
+      "-1",
+      "Software\\Lantern Grid\\Capabilities",
+      "ApplicationDescription",
+      "Open-source spreadsheet for .xlsx, CSV and TSV files"
+    ],
+    [
+      "-1",
+      "Software\\Lantern Grid\\Capabilities\\FileAssociations",
+      ".xlsx",
+      "LanternGrid.Workbook"
+    ],
+    [
+      "-1",
+      "Software\\Lantern Grid\\Capabilities\\FileAssociations",
+      ".xlsm",
+      "LanternGrid.Workbook"
+    ],
+    [
+      "-1",
+      "Software\\Lantern Grid\\Capabilities\\FileAssociations",
+      ".csv",
+      "LanternGrid.TextData"
+    ],
+    [
+      "-1",
+      "Software\\Lantern Grid\\Capabilities\\FileAssociations",
+      ".tsv",
+      "LanternGrid.TextData"
+    ],
+    [
+      "-1",
+      "Software\\RegisteredApplications",
+      "Lantern Grid",
+      "Software\\Lantern Grid\\Capabilities"
+    ],
+    [
+      "-1",
+      "Software\\Lantern Grid\\Installer",
+      "DesktopShortcut",
+      "[DESKTOPSHORTCUT]"
+    ],
+    [
+      "-1",
+      "Software\\Lantern Grid\\Installer",
+      "DesktopShortcutComponent",
+      "#1"
+    ]
+  ],
+  "mode": "dualScope"
+}
