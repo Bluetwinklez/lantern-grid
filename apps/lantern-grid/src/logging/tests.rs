@@ -62,14 +62,14 @@ fn hostile_specs_never_panic_and_fall_back_sensibly() {
         "=",
         "==",
         "=debug",
-        "lantern-grid=",
+        "lantern_grid=",
         "nonsense=loud",
         "🦀=info",
         "*",
         "*=",
         "=*",
         "a=b=c",
-        "warn,,lantern-grid=DEBUG",
+        "warn,,lantern_grid=DEBUG",
         "\0",
         "é::ü=trace",
         &long,
@@ -81,10 +81,10 @@ fn hostile_specs_never_panic_and_fall_back_sensibly() {
         }
         let _ = f.max();
     }
-    assert_eq!(Filter::parse("warn,,lantern-grid=DEBUG").level_for("lantern_grid"), LevelFilter::Debug);
+    assert_eq!(Filter::parse("warn,,lantern_grid=DEBUG").level_for("lantern_grid"), LevelFilter::Debug);
     // An unknown level is skipped: that target keeps the default.
     assert_eq!(Filter::parse("nonsense=loud").level_for("nonsense"), LevelFilter::Error);
-    assert_eq!(Filter::parse("lantern-grid=").level_for("lantern_grid"), LevelFilter::Error);
+    assert_eq!(Filter::parse("lantern_grid=").level_for("lantern_grid"), LevelFilter::Error);
     assert_eq!(Filter::parse("=debug").max(), LevelFilter::Error);
     assert_eq!(Filter::parse("🦀=info").level_for("🦀::claw"), LevelFilter::Info);
 }
