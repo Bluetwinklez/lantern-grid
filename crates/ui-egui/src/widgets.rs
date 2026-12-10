@@ -345,7 +345,7 @@ pub fn remember_color(recent: &mut Vec<String>, hex: &str) {
 
 /// Returns the stable id for the recent-colors cache.
 fn recent_colors_id() -> egui::Id {
-    egui::Id::unique("lantern-grid.recent_colors")
+    egui::Id::unique("lantern_grid.recent_colors")
 }
 
 /// The More Colors… picker's state while it is open in a palette.

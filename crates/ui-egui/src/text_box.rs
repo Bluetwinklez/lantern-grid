@@ -20,7 +20,7 @@ pub struct EditState {
 
 /// Returns the stable id for the text-box editor.
 pub(crate) fn editor_id() -> egui::Id {
-    egui::Id::unique("lantern-grid.text_box_editor")
+    egui::Id::unique("lantern_grid.text_box_editor")
 }
 
 impl SheetApp {

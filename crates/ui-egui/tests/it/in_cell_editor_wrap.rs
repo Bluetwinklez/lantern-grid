@@ -33,7 +33,7 @@ fn editor_rect(wrap: bool) -> Rect {
     frames(&ctx, &mut app);
     app.begin_edit(Some(TEXT.into()), false);
     frames(&ctx, &mut app);
-    ctx.read_response(Id::unique("lantern-grid.cell_editor")).expect("the in-cell editor is shown").rect
+    ctx.read_response(Id::unique("lantern_grid.cell_editor")).expect("the in-cell editor is shown").rect
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn a_short_wrap_text_edit_stays_one_line_tall() {
     frames(&ctx, &mut app);
     app.begin_edit(Some("short".into()), false);
     frames(&ctx, &mut app);
-    let field = ctx.read_response(Id::unique("lantern-grid.cell_editor")).expect("the in-cell editor is shown").rect;
+    let field = ctx.read_response(Id::unique("lantern_grid.cell_editor")).expect("the in-cell editor is shown").rect;
     assert!(field.height() < 30.0, "a one-line edit doesn't reach over the rows below: {field:?}");
 }
 
@@ -76,7 +76,7 @@ fn the_editor_measures_the_text_at_the_fields_wrap_width() {
     frames(&ctx, &mut app);
     app.begin_edit(Some(TEXT.into()), false);
     frames(&ctx, &mut app);
-    let field = ctx.read_response(Id::unique("lantern-grid.cell_editor")).expect("the in-cell editor is shown").rect;
+    let field = ctx.read_response(Id::unique("lantern_grid.cell_editor")).expect("the in-cell editor is shown").rect;
     let sheet = app.session.active().unwrap().wb.active().unwrap().clone();
     let st = app.session.active().unwrap().wb.styles.get(sheet.style_id(lantern_grid_engine::cell(0, 0))).clone();
     // The grid draws at its zoom: the cell is the field plus the 2 px inset a side, the font scales.
@@ -102,7 +102,7 @@ fn an_unwrapped_multiline_edit_shows_every_line() {
         frames(&ctx, &mut app);
         app.begin_edit(Some(text.into()), false);
         frames(&ctx, &mut app);
-        ctx.read_response(Id::unique("lantern-grid.cell_editor")).expect("the in-cell editor is shown").rect
+        ctx.read_response(Id::unique("lantern_grid.cell_editor")).expect("the in-cell editor is shown").rect
     };
     let one = field("one").height();
     let two = field("one\ntwo").height();

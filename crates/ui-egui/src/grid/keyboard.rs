@@ -10,7 +10,7 @@ use super::{CellRef, Drag, SelectionMode, Sheet, SheetApp, json};
 /// within the workspace limit.
 fn keyboard_elsewhere(app: &SheetApp, ctx: &egui::Context, resp: &egui::Response) -> bool {
     // Focus left on an editor that no longer exists goes back to the grid.
-    let stale = [egui::Id::unique("lantern-grid.cell_editor"), egui::Id::unique("lantern-grid.formula_bar"), crate::text_box::editor_id()];
+    let stale = [egui::Id::unique("lantern_grid.cell_editor"), egui::Id::unique("lantern_grid.formula_bar"), crate::text_box::editor_id()];
     let editing = app.editor.is_some() || app.text_box_editor.is_some();
     if !editing && ctx.memory(|m| m.focused()).is_some_and(|f| stale.contains(&f)) {
         resp.request_focus();
@@ -232,7 +232,7 @@ fn request_grid_ime(app: &SheetApp, ctx: &egui::Context, resp: &egui::Response, 
     // when this owner gains focus and stay stable for ordinary text and selection updates.
     let gained_focus = resp.gained_focus();
     let generation = ctx.data_mut(|data| {
-        let g: &mut u64 = data.get_temp_mut_or_default(egui::Id::unique("lantern-grid.grid_ime_generation"));
+        let g: &mut u64 = data.get_temp_mut_or_default(egui::Id::unique("lantern_grid.grid_ime_generation"));
         if gained_focus || *g == 0 {
             *g = g.wrapping_add(1);
         }

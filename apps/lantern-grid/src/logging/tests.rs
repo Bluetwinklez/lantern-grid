@@ -22,7 +22,7 @@ fn record(logger: &AppLogger, level: log::Level, target: &str, msg: &str) {
 #[test]
 fn the_default_filter_shows_lantern_grid_info_and_other_crates_warnings() {
     let f = Filter::parse(DEFAULT_FILTER);
-    assert_eq!(f.level_for("lantern-grid"), LevelFilter::Info);
+    assert_eq!(f.level_for("lantern_grid"), LevelFilter::Info);
     assert_eq!(f.level_for("lantern_grid::control_server"), LevelFilter::Info);
     assert_eq!(f.level_for("lantern_grid_engine::sample"), LevelFilter::Info);
     assert_eq!(f.level_for("lantern_grid_ui_egui::control"), LevelFilter::Info);
@@ -42,13 +42,13 @@ fn directives_follow_env_logger_and_the_most_specific_one_wins() {
     // A module name is matched at `::` boundaries, not as a bare prefix.
     assert_eq!(f.level_for("wgpu_core_extra"), LevelFilter::Info);
     // A trailing `*` is a prefix.
-    assert_eq!(Filter::parse("lantern-grid*=debug").level_for("lantern_grid_xlsx::read"), LevelFilter::Debug);
-    assert_eq!(Filter::parse("lantern-grid*=debug").level_for("eframe"), LevelFilter::Error);
+    assert_eq!(Filter::parse("lantern_grid*=debug").level_for("lantern_grid_xlsx::read"), LevelFilter::Debug);
+    assert_eq!(Filter::parse("lantern_grid*=debug").level_for("eframe"), LevelFilter::Error);
     // A bare target name sets that target to the most verbose level, as env_logger does.
     assert_eq!(Filter::parse("naga").level_for("naga::front"), LevelFilter::Trace);
     assert_eq!(Filter::parse("naga").level_for("eframe"), LevelFilter::Error);
     // Levels are case-insensitive and surrounding blanks are ignored.
-    assert_eq!(Filter::parse(" WARN , lantern-grid = Debug ").level_for("lantern-grid"), LevelFilter::Debug);
+    assert_eq!(Filter::parse(" WARN , lantern-grid = Debug ").level_for("lantern_grid"), LevelFilter::Debug);
     assert_eq!(Filter::parse(" WARN , lantern-grid = Debug ").level_for("eframe"), LevelFilter::Warn);
 }
 
@@ -81,10 +81,10 @@ fn hostile_specs_never_panic_and_fall_back_sensibly() {
         }
         let _ = f.max();
     }
-    assert_eq!(Filter::parse("warn,,lantern-grid=DEBUG").level_for("lantern-grid"), LevelFilter::Debug);
+    assert_eq!(Filter::parse("warn,,lantern-grid=DEBUG").level_for("lantern_grid"), LevelFilter::Debug);
     // An unknown level is skipped: that target keeps the default.
     assert_eq!(Filter::parse("nonsense=loud").level_for("nonsense"), LevelFilter::Error);
-    assert_eq!(Filter::parse("lantern-grid=").level_for("lantern-grid"), LevelFilter::Error);
+    assert_eq!(Filter::parse("lantern-grid=").level_for("lantern_grid"), LevelFilter::Error);
     assert_eq!(Filter::parse("=debug").max(), LevelFilter::Error);
     assert_eq!(Filter::parse("🦀=info").level_for("🦀::claw"), LevelFilter::Info);
 }

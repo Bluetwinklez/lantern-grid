@@ -1474,7 +1474,7 @@ fn the_name_box_keeps_its_arrow_keys_and_escape_while_a_dialog_is_collapsed() {
     drag(&mut h, "C3", "C3");
     assert_eq!(field(&h, "changing"), "$C$3");
     // The Name Box takes the keyboard: its arrow keys edit its text, not the grid selection.
-    let name_box = egui::Id::unique("lantern-grid.name_box");
+    let name_box = egui::Id::unique("lantern_grid.name_box");
     let center = h.get_by_label("Name Box").rect().center();
     click_at(&mut h, center);
     assert_eq!(h.ctx.memory(|m| m.focused()), Some(name_box), "the Name Box has the keyboard");

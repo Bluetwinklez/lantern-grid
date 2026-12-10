@@ -142,7 +142,7 @@ pub(super) enum RefLabel<'a> {
 
 /// The egui id of the reference box `key`, the same wherever the box is drawn.
 fn ref_edit_id(key: &str) -> egui::Id {
-    egui::Id::unique("lantern-grid.ref_edit").with(key)
+    egui::Id::unique("lantern_grid.ref_edit").with(key)
 }
 
 /// Whether the reference box `key` of dialog `dialog` takes several areas joined by commas.

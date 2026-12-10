@@ -122,7 +122,7 @@ fn mixed_script_wrapping_keeps_fixed_row_clips_alignment_and_editor_height() {
         }
         app.begin_edit(None, false);
         let out = frames(&ctx, &mut app);
-        let field = ctx.read_response(egui::Id::unique("lantern-grid.cell_editor")).expect("editor is visible").rect;
+        let field = ctx.read_response(egui::Id::unique("lantern_grid.cell_editor")).expect("editor is visible").rect;
         let editor = out
             .shapes
             .iter()

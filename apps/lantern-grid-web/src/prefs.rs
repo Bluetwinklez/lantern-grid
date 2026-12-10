@@ -7,9 +7,9 @@
 use lantern_grid_ui_egui::SheetApp;
 
 /// The `localStorage` key for the desktop's `ui.json`.
-pub const UI_KEY: &str = "lantern-grid.ui";
+pub const UI_KEY: &str = "lantern_grid.ui";
 /// The `localStorage` key for the desktop's `prefs.json`.
-pub const PREFS_KEY: &str = "lantern-grid.prefs";
+pub const PREFS_KEY: &str = "lantern_grid.prefs";
 /// Largest stored value read back (`localStorage` holds about 5 MB per site).
 const MAX_STORED: usize = 1 << 20;
 

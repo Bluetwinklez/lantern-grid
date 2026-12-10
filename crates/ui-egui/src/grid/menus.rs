@@ -332,7 +332,7 @@ pub(super) fn fill_options_tag(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo,
         return;
     }
     let lang = crate::i18n::current(ui.ctx());
-    let resp = ui.interact(button, egui::Id::unique("lantern-grid.fill_options_tag"), Sense::click()).on_hover_text(lang.tr("Auto Fill Options"));
+    let resp = ui.interact(button, egui::Id::unique("lantern_grid.fill_options_tag"), Sense::click()).on_hover_text(lang.tr("Auto Fill Options"));
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, lang.tr("Auto Fill Options")));
     let t = Tokens::get(ui.ctx());
     let p = ui.painter();
@@ -480,7 +480,7 @@ pub(super) fn error_check_tag(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, 
         return;
     }
     let lang = crate::i18n::current(ui.ctx());
-    let resp = ui.interact(tag, egui::Id::unique("lantern-grid.error_check_tag"), Sense::click()).on_hover_text(lang.tr("Number Stored as Text"));
+    let resp = ui.interact(tag, egui::Id::unique("lantern_grid.error_check_tag"), Sense::click()).on_hover_text(lang.tr("Number Stored as Text"));
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, lang.tr("Error checking options")));
     let t = Tokens::get(ui.ctx());
     let p = ui.painter();

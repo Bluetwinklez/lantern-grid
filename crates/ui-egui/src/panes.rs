@@ -181,7 +181,7 @@ fn format_chart(app: &mut SheetApp, ui: &mut Ui) {
     let theme = app.session.active().map(|d| d.wb.theme.clone()).unwrap_or_default();
     let lang = crate::i18n::current(ui.ctx());
     ui.collapsing("Chart Title", |ui| {
-        let field = egui::Id::unique(("lantern-grid.chart_title", id));
+        let field = egui::Id::unique(("lantern_grid.chart_title", id));
         if let Some(title) = crate::widgets::committed_text(ui, field, chart.title.as_deref().unwrap_or(""), None) {
             app.run_or_alert("chart.set", json!({"chart": id, "title": title}));
         }
@@ -214,14 +214,14 @@ fn format_chart(app: &mut SheetApp, ui: &mut Ui) {
             }
         });
         if matches!(chart.kind, lantern_grid_chart::ChartKind::Pie | lantern_grid_chart::ChartKind::Doughnut) {
-            let draft = egui::Id::unique(("lantern-grid.chart_first_slice_draft", id));
+            let draft = egui::Id::unique(("lantern_grid.chart_first_slice_draft", id));
             let current = u32::from(chart.first_slice_angle);
             if let Some(angle) = chart_slider(ui, draft, current, 0..=359, lang.tr("First slice angle")) {
                 app.run_or_alert("chart.set", json!({"chart": id, "firstSliceAngle": angle}));
             }
         }
         if chart.kind == lantern_grid_chart::ChartKind::Doughnut {
-            let draft = egui::Id::unique(("lantern-grid.chart_hole_size_draft", id));
+            let draft = egui::Id::unique(("lantern_grid.chart_hole_size_draft", id));
             let current = u32::from(chart.hole_size);
             if let Some(hole) = chart_slider(ui, draft, current, 10..=90, lang.tr("Doughnut hole size")) {
                 app.run_or_alert("chart.set", json!({"chart": id, "holeSize": hole}));
@@ -249,14 +249,14 @@ fn format_chart(app: &mut SheetApp, ui: &mut Ui) {
         }
         ui.horizontal(|ui| {
             ui.label("Horizontal axis title:");
-            let field = egui::Id::unique(("lantern-grid.chart_x_title", id));
+            let field = egui::Id::unique(("lantern_grid.chart_x_title", id));
             if let Some(xt) = crate::widgets::committed_text(ui, field, chart.x_title.as_deref().unwrap_or(""), None) {
                 app.run_or_alert("chart.set", json!({"chart": id, "xTitle": if xt.is_empty() { Json::Null } else { json!(xt) }}));
             }
         });
         ui.horizontal(|ui| {
             ui.label("Vertical axis title:");
-            let field = egui::Id::unique(("lantern-grid.chart_y_title", id));
+            let field = egui::Id::unique(("lantern_grid.chart_y_title", id));
             if let Some(yt) = crate::widgets::committed_text(ui, field, chart.y_title.as_deref().unwrap_or(""), None) {
                 app.run_or_alert("chart.set", json!({"chart": id, "yTitle": if yt.is_empty() { Json::Null } else { json!(yt) }}));
             }
@@ -325,7 +325,7 @@ fn format_chart(app: &mut SheetApp, ui: &mut Ui) {
     });
     ui.collapsing("Size", |ui| {
         // Keep the value being typed or dragged between frames; reloading it from the chart every frame threw the edit away.
-        let draft = egui::Id::unique(("lantern-grid.chart_size_draft", id));
+        let draft = egui::Id::unique(("lantern_grid.chart_size_draft", id));
         let current = (chart.anchor.width, chart.anchor.height);
         let (mut w, mut h) = ui.data_mut(|d| d.get_temp::<(f32, f32)>(draft)).unwrap_or(current);
         // A file can make a chart larger than the 4,000 points a field otherwise reaches. The

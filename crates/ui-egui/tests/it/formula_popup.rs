@@ -43,14 +43,14 @@ fn cell_formula_helpers_hide_when_scrolled_out_and_return_with_the_editor() {
             app.editor.as_mut().unwrap().update_autocomplete(&["SUM".into(), "SUMIF".into()]);
         }
         frames(&ctx, &mut app);
-        assert!(visible(&ctx, "lantern-grid.cell_editor"), "visible cell shows {text} help");
+        assert!(visible(&ctx, "lantern_grid.cell_editor"), "visible cell shows {text} help");
         app.view_mut().unwrap().scroll.y = 400.0;
         frames(&ctx, &mut app);
-        assert!(!visible(&ctx, "lantern-grid.cell_editor"), "scrolled-out cell must hide {text} help");
+        assert!(!visible(&ctx, "lantern_grid.cell_editor"), "scrolled-out cell must hide {text} help");
         assert_eq!(app.editor.as_ref().unwrap().text, text, "scrolling preserves the edit");
         app.view_mut().unwrap().scroll.y = 0.0;
         frames(&ctx, &mut app);
-        assert!(visible(&ctx, "lantern-grid.cell_editor"), "scrolling back restores {text} help");
+        assert!(visible(&ctx, "lantern_grid.cell_editor"), "scrolling back restores {text} help");
     }
 }
 
@@ -71,7 +71,7 @@ fn hidden_row_and_column_hide_the_wrapped_editor_until_unhidden() {
     frames(&ctx, &mut app);
     app.begin_edit(Some("=SUM(".into()), false);
     frames(&ctx, &mut app);
-    assert!(!visible(&ctx, "lantern-grid.cell_editor"), "a hidden cell must not show its helper");
+    assert!(!visible(&ctx, "lantern_grid.cell_editor"), "a hidden cell must not show its helper");
     assert_eq!(app.editor.as_ref().unwrap().text, "=SUM(", "hiding the cell preserves the edit");
     let cells = app.grid.cells_rect.expect("the grid drew");
     assert!(!paints_visible_text(&frame(&ctx, &mut app), "=SUM(", cells), "a hidden cell must not paint its editor");
@@ -79,7 +79,7 @@ fn hidden_row_and_column_hide_the_wrapped_editor_until_unhidden() {
     app.session.run("home.unhideRows", serde_json::json!({"rows": "2:2"})).unwrap();
     app.session.run("home.unhideColumns", serde_json::json!({"cols": "A:A"})).unwrap();
     frames(&ctx, &mut app);
-    assert!(visible(&ctx, "lantern-grid.cell_editor"), "unhiding the cell restores its helper");
+    assert!(visible(&ctx, "lantern_grid.cell_editor"), "unhiding the cell restores its helper");
     assert!(paints_visible_text(&frame(&ctx, &mut app), "=SUM(", cells), "unhiding the cell restores its editor");
     assert_eq!(app.editor.as_ref().unwrap().text, "=SUM(", "unhiding the cell preserves the edit");
 }
@@ -106,10 +106,10 @@ fn formula_bar_hint_remains_visible_when_the_worksheet_scrolls() {
     frames(&ctx, &mut app);
     app.begin_edit(Some("=SUM(".into()), true);
     frames(&ctx, &mut app);
-    assert!(visible(&ctx, "lantern-grid.formula_bar"));
+    assert!(visible(&ctx, "lantern_grid.formula_bar"));
     app.view_mut().unwrap().scroll.y = 400.0;
     frames(&ctx, &mut app);
-    assert!(visible(&ctx, "lantern-grid.formula_bar"));
+    assert!(visible(&ctx, "lantern_grid.formula_bar"));
 }
 
 #[test]
@@ -181,7 +181,7 @@ fn cell_editor_and_helper_stay_below_the_frozen_top_row() {
     let scroll = sh.row_top(4) as f32;
     app.begin_edit(Some("=SUM(".into()), false);
     frames(&ctx, &mut app);
-    assert!(visible(&ctx, "lantern-grid.cell_editor"));
+    assert!(visible(&ctx, "lantern_grid.cell_editor"));
     app.view_mut().unwrap().scroll.y = scroll - frozen_h / 2.0;
     frames(&ctx, &mut app);
     let output = frame(&ctx, &mut app);
@@ -206,11 +206,11 @@ fn cell_editor_and_helper_stay_below_the_frozen_top_row() {
         geo.frozen_h,
         geo.cell_rect(sh, edited)
     );
-    assert!(!visible(&ctx, "lantern-grid.cell_editor"), "cell hidden under the frozen row must hide its helper");
+    assert!(!visible(&ctx, "lantern_grid.cell_editor"), "cell hidden under the frozen row must hide its helper");
     assert_eq!(app.editor.as_ref().unwrap().text, "=SUM(");
     app.view_mut().unwrap().scroll.y = 0.0;
     frames(&ctx, &mut app);
-    assert!(visible(&ctx, "lantern-grid.cell_editor"), "scrolling back restores the helper");
+    assert!(visible(&ctx, "lantern_grid.cell_editor"), "scrolling back restores the helper");
 }
 
 /// The editor is drawn in screen coordinates, so its frozen-pane quadrant must be mirrored

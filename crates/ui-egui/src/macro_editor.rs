@@ -921,7 +921,7 @@ pub fn window(app: &mut SheetApp, ctx: &egui::Context, d: &mut Dialog, open: &mu
     let mut win_open = true;
     ed.refs.drawn = false;
     egui::Window::new(format!("Macro: {}{dirty_mark}", ed.draft.name))
-        .id(Id::unique("lantern-grid.macro_editor"))
+        .id(Id::unique("lantern_grid.macro_editor"))
         .collapsible(false)
         .resizable(true)
         // Never larger than the app's window, so a narrow one keeps every control on screen.
@@ -1105,7 +1105,7 @@ fn ref_edit(app: &SheetApp, ui: &mut Ui, d: &mut Dialog, refs: &mut RefPick, key
 fn prompts(app: &mut SheetApp, ctx: &egui::Context, ed: &mut Editor, open: &mut bool) {
     if ed.ask_stop {
         let mut answer: Option<Option<bool>> = None;
-        egui::Modal::new(Id::unique("lantern-grid.macro_editor.stop")).show(ctx, |ui| {
+        egui::Modal::new(Id::unique("lantern_grid.macro_editor.stop")).show(ctx, |ui| {
             ui.set_width(360.0);
             ui.label(egui::RichText::new("Stop debugging").strong());
             ui.label("Keep the changes the macro has made so far? They are one undo step either way.");
@@ -1143,7 +1143,7 @@ fn prompts(app: &mut SheetApp, ctx: &egui::Context, ed: &mut Editor, open: &mut 
     }
     if ed.ask_close {
         let mut answer: Option<Option<bool>> = None;
-        egui::Modal::new(Id::unique("lantern-grid.macro_editor.close")).show(ctx, |ui| {
+        egui::Modal::new(Id::unique("lantern_grid.macro_editor.close")).show(ctx, |ui| {
             ui.set_width(360.0);
             ui.label(egui::RichText::new(format!("Save changes to macro “{}”?", ed.draft.name)).strong());
             ui.add_space(8.0);
