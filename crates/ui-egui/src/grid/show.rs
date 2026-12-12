@@ -257,7 +257,11 @@ fn vertical_scroll_track(available: Rect, grid: Rect, rtl: bool) -> (f32, f32) {
 }
 
 fn update_clipboard_repaint(app: &mut SheetApp, ui: &egui::Ui, now: f64) {
-    if app.session.clipboard.is_some() {
+    if ui.input(|input| input.focused)
+        && app.session.clipboard.as_ref().is_some_and(|clip| {
+            app.session.active().is_some_and(|doc| doc.uid == clip.doc_uid && doc.wb.active_sheet() == clip.sheet)
+        })
+    {
         // By the clock, not per frame: a gliding outline repaints more often than the ants step.
         app.grid.marching_phase = crate::selection_glide::ants_phase(now);
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));

@@ -142,12 +142,7 @@ pub(crate) fn paint_selection(input: SelectionPaintInput<'_>) {
         && range_in_pane(*tr, rows, cols)
     {
         let rr = geo.range_rect(sh, *tr);
-        p.extend(egui::Shape::dashed_line(
-            &[rr.left_top(), rr.right_top(), rr.right_bottom(), rr.left_bottom(), rr.left_top()],
-            Stroke::new(1.5, Color32::from_gray(90)),
-            4.0,
-            3.0,
-        ));
+        paint_dashed_outline(p, rr, Stroke::new(1.5, Color32::from_gray(90)), 3.0, 0.0);
     }
     if let crate::grid::Drag::Move { to: Some(to), .. } = &app.grid.drag {
         let r = sel.current();
@@ -170,11 +165,69 @@ pub(crate) fn paint_selection(input: SelectionPaintInput<'_>) {
         let areas = if clip.areas.is_empty() { std::slice::from_ref(&clip.range) } else { clip.areas.as_slice() };
         for area in areas {
             let rr = geo.range_rect(sh, *area).expand(0.5);
-            let phase = app.grid.marching_phase;
-            let pts = [rr.left_top(), rr.right_top(), rr.right_bottom(), rr.left_bottom(), rr.left_top()];
-            p.extend(egui::Shape::dashed_line_with_offset(&pts, Stroke::new(2.0, t.sel_border), &[4.0], &[4.0], phase));
+            paint_dashed_outline(p, rr, Stroke::new(2.0, t.sel_border), 4.0, app.grid.marching_phase);
         }
     }
+}
+
+fn paint_dashed_outline(p: &Painter, rect: Rect, stroke: Stroke, gap: f64, phase: f32) {
+    for segment in visible_dashes(rect, p.clip_rect().expand(stroke.width * 0.5), gap, phase) {
+        p.line_segment(segment, stroke);
+    }
+}
+
+/// Clip each real edge before generating dashes. Distances around the uncut perimeter preserve the
+/// pattern as the selection scrolls through a pane and where it meets a frozen pane.
+fn visible_dashes(rect: Rect, clip: Rect, gap: f64, phase: f32) -> Vec<[egui::Pos2; 2]> {
+    let corners = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
+    let mut distance = 0.0;
+    let dash = 4.0;
+    let period = dash + gap;
+    let mut segments = Vec::new();
+    for edge in corners.windows(2) {
+        let horizontal = edge[0].y == edge[1].y;
+        let (start, end, fixed, min, max, fixed_min, fixed_max) = if horizontal {
+            (edge[0].x, edge[1].x, edge[0].y, clip.left(), clip.right(), clip.top(), clip.bottom())
+        } else {
+            (edge[0].y, edge[1].y, edge[0].x, clip.top(), clip.bottom(), clip.left(), clip.right())
+        };
+        let start = f64::from(start);
+        let end = f64::from(end);
+        let length = (end - start).abs();
+        if length.is_finite() && length > 0.0 && fixed >= fixed_min && fixed <= fixed_max {
+            let direction = (end - start).signum();
+            let a = (f64::from(min) - start) * direction;
+            let b = (f64::from(max) - start) * direction;
+            let visible_start = a.min(b).max(0.0);
+            let visible_end = a.max(b).min(length);
+            let point = |offset| {
+                let moving = (start + direction * offset) as f32;
+                if horizontal { pos2(moving, fixed) } else { pos2(fixed, moving) }
+            };
+            let pattern = (distance + visible_start - f64::from(phase)).rem_euclid(period);
+            let mut next = visible_start - pattern;
+            while next < visible_end && visible_start < visible_end {
+                let from = next.max(visible_start);
+                let to = (next + dash).min(visible_end);
+                if from < to {
+                    segments.push([point(from), point(to)]);
+                }
+                next += period;
+            }
+        }
+        distance += length;
+    }
+    segments
+}
+
+#[test]
+fn distant_selection_keeps_dashes_inside_the_pane() {
+    let rect = Rect::from_min_max(pos2(-1_000_000.0, 10.0), pos2(1_000_000.0, 1_000_000.0));
+    let clip = Rect::from_min_max(pos2(0.0, 0.0), pos2(800.0, 600.0));
+    let segments = visible_dashes(rect, clip, 4.0, 0.0);
+    assert_eq!(segments.len(), 100);
+    assert_eq!(segments[0], [pos2(0.0, 10.0), pos2(4.0, 10.0)]);
+    assert!(segments.iter().flatten().all(|point| clip.contains(*point)));
 }
 
 /// The areas after a click: with `add` (Ctrl) the clicked area is added, or removed when it is already
