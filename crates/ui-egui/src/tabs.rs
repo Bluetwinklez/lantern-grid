@@ -1,9 +1,11 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Sheet tabs and the status bar.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use egui::{Align2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use lantern_grid_engine::core::RangeRef;
+use lantern_grid_engine::display::{Stats, stats};
 use lantern_grid_engine::model::{Sheet, Visibility};
 use serde_json::json;
 
@@ -533,21 +535,39 @@ pub fn status_bar(app: &mut SheetApp, ui: &mut Ui) {
     );
 }
 
+pub(crate) struct CachedSelectionStats {
+    document: u64,
+    // Holding a weak reference makes Arc::make_mut change the identity even when the workbook
+    // owns the only strong reference. This covers recalculation and visibility changes too.
+    sheet: Weak<Sheet>,
+    ranges: Vec<RangeRef>,
+    values: Stats,
+}
+
 /// The statistics the status bar shows for a selection of more than one cell, left to right: Average, Count,
 /// Numerical Count, Minimum, Maximum, Sum. Each one shows when it is turned on (`view.statusBar`)
 /// and the selection has a value for it.
-pub(crate) fn selection_statistics(app: &SheetApp) -> Vec<String> {
+pub(crate) fn selection_statistics(app: &mut SheetApp) -> Vec<String> {
+    let on = app.session.prefs.status_bar;
+    if !(on.average || on.count || on.numerical_count || on.minimum || on.maximum || on.sum) {
+        return vec![];
+    }
     let Some(d) = app.session.active() else { return vec![] };
-    let Some(sh) = d.wb.active() else { return vec![] };
+    let Some(sh) = d.wb.sheets.get(d.wb.active_sheet()) else { return vec![] };
     if d.selection.is_single_cell() {
         return vec![];
     }
-    let on = app.session.prefs.status_bar;
-    let st = lantern_grid_engine::display::stats(sh, &d.selection.ranges);
+    let ranges = &d.selection.ranges;
+    if !app.selection_stats.as_ref().is_some_and(|c| c.document == d.uid && c.sheet.as_ptr() == Arc::as_ptr(sh) && c.ranges == *ranges) {
+        app.selection_stats =
+            Some(CachedSelectionStats { document: d.uid, sheet: Arc::downgrade(sh), ranges: ranges.clone(), values: stats(sh, ranges) });
+    }
+    let Some(cache) = &app.selection_stats else { return vec![] };
+    let st = &cache.values;
+    let code = d.wb.styles.get(sh.style_id(d.selection.active)).num_fmt.as_str();
+    let code = if code == "General" { "#,##0.##########" } else { code };
     let fmt = |v: f64| {
-        let code = d.wb.styles.get(sh.style_id(d.selection.active)).num_fmt.as_str().to_string();
-        let code = if code == "General" { "#,##0.##########".to_string() } else { code };
-        lantern_grid_engine::display::format(&lantern_grid_engine::core::Value::Number(v), &code, &d.wb).text.trim_end_matches('.').to_string()
+        lantern_grid_engine::display::format(&lantern_grid_engine::core::Value::Number(v), code, &d.wb).text.trim_end_matches('.').to_string()
     };
     // The label the right-click menu shows, then the value: clicking a statistic copies the part
     // after `": "`.
@@ -636,10 +656,10 @@ mod tests {
         app.run("view.statusBar", json!({"numericalCount": true, "minimum": true, "maximum": true})).unwrap();
         let parts = [("Average", "2"), ("Count", "3"), ("Numerical Count", "3"), ("Minimum", "1"), ("Maximum", "3"), ("Sum", "6")];
         let english: Vec<String> = parts.iter().map(|(label, value)| format!("{label}: {value}")).collect();
-        assert_eq!(super::selection_statistics(&app), english);
+        assert_eq!(super::selection_statistics(&mut app), english);
         app.ui.language = Language::It;
         let italian: Vec<String> = parts.iter().map(|(label, value)| format!("{}: {value}", Language::It.tr(label))).collect();
-        assert_eq!(super::selection_statistics(&app), italian, "each label as the right-click menu shows it");
+        assert_eq!(super::selection_statistics(&mut app), italian, "each label as the right-click menu shows it");
         assert!(italian.iter().zip(&english).all(|(it, en)| it != en), "the Italian catalog translates every label: {italian:?}");
     }
 
@@ -662,19 +682,46 @@ mod tests {
             app.run("cell.set", json!({"cell": cell, "input": input})).unwrap();
         }
         app.run("selection.set", json!({"range": "A1:A5"})).unwrap();
-        assert_eq!(super::selection_statistics(&app), ["Average: 4", "Count: 4", "Sum: 12"]);
+        assert_eq!(super::selection_statistics(&mut app), ["Average: 4", "Count: 4", "Sum: 12"]);
         app.run("view.statusBar", json!({"numericalCount": true, "minimum": true, "maximum": true})).unwrap();
-        assert_eq!(super::selection_statistics(&app), ["Average: 4", "Count: 4", "Numerical Count: 3", "Minimum: -1", "Maximum: 9", "Sum: 12"]);
+        assert_eq!(super::selection_statistics(&mut app), ["Average: 4", "Count: 4", "Numerical Count: 3", "Minimum: -1", "Maximum: 9", "Sum: 12"]);
         app.run("view.statusBar", json!({"average": false, "count": false, "sum": false})).unwrap();
-        assert_eq!(super::selection_statistics(&app), ["Numerical Count: 3", "Minimum: -1", "Maximum: 9"]);
+        assert_eq!(super::selection_statistics(&mut app), ["Numerical Count: 3", "Minimum: -1", "Maximum: 9"]);
         // Text only: Count and Numerical Count, nothing that needs a number.
         app.run("view.statusBar", json!({"average": true, "count": true, "sum": true})).unwrap();
         app.run("cell.set", json!({"cell": "B1", "input": "a"})).unwrap();
         app.run("cell.set", json!({"cell": "B2", "input": "b"})).unwrap();
         app.run("selection.set", json!({"range": "B1:B2"})).unwrap();
-        assert_eq!(super::selection_statistics(&app), ["Count: 2", "Numerical Count: 0"]);
+        assert_eq!(super::selection_statistics(&mut app), ["Count: 2", "Numerical Count: 0"]);
         app.run("selection.set", json!({"range": "A1"})).unwrap();
-        assert!(super::selection_statistics(&app).is_empty(), "one cell shows no statistics");
+        assert!(super::selection_statistics(&mut app).is_empty(), "one cell shows no statistics");
+    }
+
+    #[test]
+    fn disabled_status_bar_statistics_skip_the_first_scan() {
+        let mut app = workbook_abc();
+        app.run("selection.set", json!({"range": "A1:A100"})).unwrap();
+        app.run("view.statusBar", json!({"average": false, "count": false, "sum": false})).unwrap();
+        assert!(super::selection_statistics(&mut app).is_empty());
+        assert!(app.selection_stats.is_none());
+    }
+
+    #[test]
+    fn status_bar_statistics_refresh_after_a_formula_dependency_changes() {
+        let mut app = workbook_abc();
+        app.run("cell.set", json!({"cell": "B1", "input": "2"})).unwrap();
+        app.run("cell.set", json!({"cell": "A1", "input": "=B1*3"})).unwrap();
+        app.run("selection.set", json!({"range": "A1:A2"})).unwrap();
+        assert!(super::selection_statistics(&mut app).contains(&"Sum: 6".into()));
+        for _ in 0..99 {
+            assert!(super::selection_statistics(&mut app).contains(&"Sum: 6".into()));
+        }
+        app.run("cell.set", json!({"cell": "B1", "input": "4"})).unwrap();
+        app.run("selection.set", json!({"range": "A1:A2"})).unwrap();
+        assert!(super::selection_statistics(&mut app).contains(&"Sum: 12".into()));
+        app.run("edit.undo", json!({})).unwrap();
+        app.run("selection.set", json!({"range": "A1:A2"})).unwrap();
+        assert!(super::selection_statistics(&mut app).contains(&"Sum: 6".into()));
     }
 
     #[test]

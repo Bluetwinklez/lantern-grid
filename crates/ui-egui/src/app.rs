@@ -59,6 +59,7 @@ impl SheetApp {
             fonts_ready: false,
             fonts_set: false,
             prepared_fonts: false,
+            selection_stats: None,
             fonts_bound: Vec::new(),
             fonts_seen: (0, 0),
             fonts_rebind: false,

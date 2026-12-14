@@ -221,14 +221,15 @@ pub struct Stats {
 
 pub fn stats(sheet: &Sheet, ranges: &[RangeRef]) -> Stats {
     let mut s = Stats { min: f64::INFINITY, max: f64::NEG_INFINITY, ..Default::default() };
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = (ranges.len() > 1).then(std::collections::HashSet::new);
+    let Some(used) = sheet.used_range() else { return Stats::default() };
     for r in ranges {
-        let r = match sheet.used_range().and_then(|u| r.intersection(&u)) {
+        let r = match r.intersection(&used) {
             Some(x) => x,
             None => continue,
         };
         let mut visit = |c: CellRef, v: &Value| {
-            if !seen.insert(c) || sheet.is_row_hidden(c.row) {
+            if seen.as_mut().is_some_and(|seen| !seen.insert(c)) || sheet.is_row_hidden(c.row) {
                 return;
             }
             if v.is_empty() {
@@ -246,7 +247,8 @@ pub fn stats(sheet: &Sheet, ranges: &[RangeRef]) -> Stats {
             visit(c, &cell.value);
         }
         for (c, v) in sheet.spill.range(r.start..=r.end) {
-            if r.contains(*c) {
+            // A stored cell takes precedence over a spill at the same coordinate, even if empty.
+            if r.contains(*c) && (ranges.len() > 1 || sheet.cells.get(*c).is_none()) {
                 visit(*c, v);
             }
         }
@@ -263,6 +265,25 @@ pub fn stats(sheet: &Sheet, ranges: &[RangeRef]) -> Stats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn statistics_count_each_visible_cell_once_including_spilled_values() {
+        let mut sheet = Sheet::new("Sheet1");
+        let stored = CellRef::new(0, 0);
+        let hidden = CellRef::new(1, 0);
+        let spilled = CellRef::new(2, 0);
+        sheet.set_value(stored, Value::Number(2.0));
+        sheet.set_value(hidden, Value::Number(100.0));
+        sheet.rows.entry(hidden.row).or_default().hidden = true;
+        sheet.spill.insert(stored, Value::Number(99.0));
+        sheet.spill.insert(spilled, Value::Number(3.0));
+        let all = RangeRef::new(stored, spilled);
+        sheet.spill_ranges.insert(stored, all);
+
+        let single = stats(&sheet, &[all]);
+        assert_eq!((single.count, single.sum), (2, 5.0));
+        assert_eq!(stats(&sheet, &[all, RangeRef::new(hidden, spilled)]), single);
+    }
 
     /// A format code far past Excel's 255 characters shows its values as General, for every cell
     /// that shares it, without being hashed into the cache each time.

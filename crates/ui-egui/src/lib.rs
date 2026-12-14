@@ -278,6 +278,7 @@ pub struct SheetApp {
     pub(crate) synthetic_injected_at_pass: Option<u64>,
     pub control_rx: Option<std::sync::mpsc::Receiver<ControlRequest>>,
     pub grid: grid::GridState,
+    selection_stats: Option<tabs::CachedSelectionStats>,
     pub perf: Perf,
     pub fonts_ready: bool,
     fonts_set: bool,
