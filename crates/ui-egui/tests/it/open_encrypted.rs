@@ -45,7 +45,7 @@ fn opening_an_encrypted_file_asks_for_its_password() {
     let p = path.to_string_lossy().to_string();
     let mut h = harness(Services::default());
     h.state_mut().open_path(&p);
-    h.run_steps(3);
+    crate::support::wait_for_file_work(&mut h);
     assert_eq!(dialog(&h).as_deref(), Some("openPassword"));
     assert!(h.state().message.is_none(), "no error box: the dialog asks instead");
     assert!(h.query_by_role(Role::PasswordInput).is_some(), "the password is masked");
@@ -83,7 +83,7 @@ fn cancel_leaves_nothing_open() {
     let mut h = harness(Services::default());
     let before = h.state().session.documents().len();
     h.state_mut().open_path(&path.to_string_lossy());
-    h.run_steps(3);
+    crate::support::wait_for_file_work(&mut h);
     assert_eq!(dialog(&h).as_deref(), Some("openPassword"));
     h.get_by_label(" Cancel ").click();
     h.run_steps(3);
@@ -114,7 +114,7 @@ fn an_untouched_password_field_is_incorrect_not_required() {
     let path = encrypted_file("untouched");
     let mut h = harness(Services::default());
     h.state_mut().open_path(&path.to_string_lossy());
-    h.run_steps(3);
+    crate::support::wait_for_file_work(&mut h);
     h.get_by_label("   OK   ").click();
     h.run_steps(3);
     let msg = h.state().message.as_ref().map(|(_, m)| m.clone()).unwrap_or_default();
@@ -129,7 +129,7 @@ fn the_backstage_closes_once_the_password_opens_the_workbook() {
     let mut h = harness(Services::default());
     h.state_mut().backstage = Some(lantern_grid_ui_egui::backstage::Backstage::new(lantern_grid_ui_egui::backstage::Page::Open));
     h.state_mut().open_path(&path.to_string_lossy());
-    h.run_steps(3);
+    crate::support::wait_for_file_work(&mut h);
     h.state_mut().dialog.as_mut().unwrap().values.insert("password".into(), json!(PW));
     h.get_by_label("   OK   ").click();
     h.run_steps(3);

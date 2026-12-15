@@ -722,9 +722,10 @@ fn save_as(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcom
     if square_button(ui, Icon::OpenFolder, &label).clicked() && app.commit_edit(0, 0, false, false) {
         if fmt == "xlsx" {
             let before = app.session.active().map(|d| (d.path.clone(), d.is_dirty()));
+            let already_pending = app.file_work_pending();
             app.open_dialog("saveAs", json!({}));
             let after = app.session.active().map(|d| (d.path.clone(), d.is_dirty()));
-            if after != before || app.services.pick_save.is_none() {
+            if after != before || app.services.pick_save.is_none() || (!already_pending && app.file_work_pending()) {
                 out.close = true;
             }
         } else if export_as(app, fmt) {
@@ -755,7 +756,7 @@ fn export(app: &mut SheetApp, ui: &mut Ui, out: &mut Outcome) {
 }
 
 /// Exports the active workbook as `pdf`, `csv` or `html`: through the save picker on the desktop,
-/// as a browser download on the web. Returns whether a file was written or handed over.
+/// as a browser download on the web. Returns whether an export was started or delivered.
 pub fn export_as(app: &mut SheetApp, fmt: &str) -> bool {
     if !app.commit_edit(0, 0, false, false) {
         return false;
@@ -772,7 +773,7 @@ pub fn export_as(app: &mut SheetApp, fmt: &str) -> bool {
         let Some(path) = pick(&format!("{stem}.{fmt}")) else { return false };
         // The picker may suggest a workbook extension; the export writes the chosen format.
         let path = std::path::Path::new(&path).with_extension(fmt).to_string_lossy().into_owned();
-        return match app.run(id, json!({"path": path})) {
+        return match app.run_file_action(id, json!({"path": path})) {
             Ok(_) => true,
             Err(e) => {
                 app.message = Some(("Lantern Grid".into(), crate::clean_error(&e)));
