@@ -118,6 +118,43 @@ fn tab_split_handle(app: &mut SheetApp, ui: &mut Ui, split: Rect, bar: (f32, f32
     }
 }
 
+type SheetTab = (usize, String, Option<[u8; 3]>);
+
+#[derive(Default)]
+pub(crate) struct SheetTabsCache {
+    workbook: Option<Weak<lantern_grid_engine::model::Workbook>>,
+    layout: Arc<TabLayout>,
+}
+
+struct TabLayout {
+    sheets: Vec<SheetTab>,
+    signature: egui::Id,
+}
+
+impl Default for TabLayout {
+    fn default() -> Self {
+        Self { sheets: Vec::new(), signature: egui::Id::unique(()) }
+    }
+}
+
+impl SheetTabsCache {
+    fn layout(&mut self, workbook: &Arc<lantern_grid_engine::model::Workbook>) -> Arc<TabLayout> {
+        if !self.workbook.as_ref().is_some_and(|old| old.as_ptr() == Arc::as_ptr(workbook)) {
+            let visible = || workbook.sheets.iter().enumerate().filter(|(_, s)| s.visibility == Visibility::Visible);
+            let color = |sheet: &Sheet| sheet.tab_color.and_then(|c| c.resolve(&workbook.theme));
+            let current = visible().map(|(i, s)| (i, s.name.as_str(), color(s)));
+            let cached = self.layout.sheets.iter().map(|(i, name, rgb)| (*i, name.as_str(), *rgb));
+            if !current.eq(cached) {
+                let sheets: Vec<SheetTab> = visible().map(|(i, s)| (i, s.name.clone(), color(s))).collect();
+                let signature = egui::Id::unique(&sheets);
+                self.layout = Arc::new(TabLayout { sheets, signature });
+            }
+            self.workbook = Some(Arc::downgrade(workbook));
+        }
+        self.layout.clone()
+    }
+}
+
 /// Draws the worksheet tab strip: navigation, scroll/reveal, rename/drag/move with optional copy, context menu, new-sheet button, split handle and grid scrollbar.
 pub fn sheet_tabs(app: &mut SheetApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
@@ -163,7 +200,11 @@ pub fn sheet_tabs(app: &mut SheetApp, ui: &mut Ui) {
                 }
                 let all = crate::widgets::icon_button(ui, Icon::SheetList, t.text_dim, app.ui.language.tr("All sheets"), vec2(24.0, 24.0));
                 all.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, app.ui.language.tr("All sheets")));
-                let items = app.session.active().map(|d| navigator_items(&d.wb.sheets)).unwrap_or_default();
+                let items = if all.clicked() || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&all)) {
+                    app.session.active().map(|d| navigator_items(&d.wb.sheets)).unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
                 let active = app.session.active().map(|d| d.wb.active_sheet().to_string()).unwrap_or_default();
                 let rows: Vec<(&str, String)> = items.iter().map(|(i, name)| (i.as_str(), name.clone())).collect();
                 if let crate::ribbon::ComboResult::Picked(i) = crate::ribbon::editable_combo(ui, &all, "sheet_navigator", &active, &rows, false)
@@ -180,13 +221,8 @@ pub fn sheet_tabs(app: &mut SheetApp, ui: &mut Ui) {
             // dragged in a wider window is held to the same limits as a drag at this width.
             let bar_right = app.grid.rect.map_or(bar_left + bar_width, |r| r.right()).min(bar_left + bar_width);
             let share = app.grid.tab_shares.get(&uid).map(|&share| dragged_share(bar_left + bar_width * share, (bar_left, bar_width), bar_right));
-            let sheets: Vec<(usize, String, Option<[u8; 3]>, bool)> =
-                d.wb.sheets
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, s)| s.visibility == Visibility::Visible)
-                    .map(|(i, s)| (i, s.name.clone(), s.tab_color.and_then(|c| c.resolve(&d.wb.theme)), i == d.wb.active_sheet()))
-                    .collect();
+            let active_sheet = d.wb.active_sheet();
+            let layout = app.grid.sheet_tabs.layout(&d.wb);
             // Keep worksheet tabs in their own horizontally scrollable viewport. As in Excel, the
             // tabs get up to 60% of the bar and the grid's horizontal scrollbar the rest; a strip
             // that needs less shrinks to its tabs, so New sheet (+) sits right after the last one.
@@ -200,7 +236,7 @@ pub fn sheet_tabs(app: &mut SheetApp, ui: &mut Ui) {
             };
             // Reveal the selected sheet after navigation or layout changes, but
             // allow browsing other tabs without snapping back on every frame.
-            let reveal_key = egui::Id::unique((d.uid, d.wb.active_sheet(), &sheets, tabs_width.to_bits()));
+            let reveal_key = egui::Id::unique((uid, active_sheet, layout.signature, tabs_width.to_bits()));
             let reveal_id = ui.scope_id().with("worksheet_tabs_reveal");
             let request_id = reveal_request_id(ui.scope_id());
             let reveal_active = ui.ctx().data_mut(|data| {
@@ -234,7 +270,8 @@ pub fn sheet_tabs(app: &mut SheetApp, ui: &mut Ui) {
                             }
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 0.0;
-                                for (i, name, color, active) in sheets {
+                                for &(i, ref name, color) in &layout.sheets {
+                                    let active = i == active_sheet;
                                     let renaming = app.grid.renaming_tab == Some(i);
                                     let font = if active { theme::ui_bold(13.0) } else { theme::ui_font(13.0) };
                                     let tw = ui.painter().layout_no_wrap(name.clone(), font.clone(), t.text).size().x;
@@ -273,13 +310,13 @@ pub fn sheet_tabs(app: &mut SheetApp, ui: &mut Ui) {
                                             ed.request_focus();
                                         }
                                         if ed.lost_focus() {
-                                            if !crate::framework::escape_pressed(ui.ctx()) && text != name {
+                                            if !crate::framework::escape_pressed(ui.ctx()) && text != *name {
                                                 app.run_or_alert("sheet.rename", json!({"sheet": i, "name": text}));
                                             }
                                             app.grid.renaming_tab = None;
                                         }
                                     } else {
-                                        ui.painter().text(r.center(), Align2::CENTER_CENTER, &name, font, if active { t.accent } else { t.text });
+                                        ui.painter().text(r.center(), Align2::CENTER_CENTER, name, font, if active { t.accent } else { t.text });
                                     }
                                     // A right-click activates the tab too, as in Excel, so the menu's sheet commands (Protect
                                     // Sheet, Select All Sheets) act on the sheet that was clicked rather than the one that was active.
@@ -506,7 +543,9 @@ pub fn status_bar(app: &mut SheetApp, ui: &mut Ui) {
                     // Clicking a statistic copies its value (without the label) to the clipboard.
                     // Only the rightmost statistics that fit are drawn: on a narrow window the rest
                     // would paint over the mode text such as "Ready" at the left end (#4187).
-                    let stats = selection_statistics(app);
+                    let selecting = matches!(app.grid.drag, crate::grid::Drag::Select | crate::grid::Drag::Rows(_) | crate::grid::Drag::Cols(_))
+                        && ui.input(|i| i.pointer.any_down());
+                    let stats = selection_statistics(app, ui.ctx(), selecting);
                     let font = theme::ui_font(12.5);
                     let widths: Vec<f32> = stats.iter().map(|p| ui.painter().layout_no_wrap(p.clone(), font.clone(), t.text_dim).size().x).collect();
                     // Each label is followed by egui's automatic item spacing as well as the
@@ -535,19 +574,29 @@ pub fn status_bar(app: &mut SheetApp, ui: &mut Ui) {
     );
 }
 
-pub(crate) struct CachedSelectionStats {
+struct SelectionStatsKey {
     document: u64,
-    // Holding a weak reference makes Arc::make_mut change the identity even when the workbook
-    // owns the only strong reference. This covers recalculation and visibility changes too.
+    // A weak reference makes Arc::make_mut change identity even with a single strong owner.
+    // This tracks changes that affect results, including hidden rows and recalculated values.
     sheet: Weak<Sheet>,
     ranges: Vec<RangeRef>,
+}
+
+impl SelectionStatsKey {
+    fn matches(&self, document: u64, sheet: &Arc<Sheet>, ranges: &[RangeRef]) -> bool {
+        self.document == document && self.sheet.as_ptr() == Arc::as_ptr(sheet) && self.ranges == ranges
+    }
+}
+
+pub(crate) struct CachedSelectionStats {
+    key: SelectionStatsKey,
     values: Stats,
 }
 
 /// The statistics the status bar shows for a selection of more than one cell, left to right: Average, Count,
 /// Numerical Count, Minimum, Maximum, Sum. Each one shows when it is turned on (`view.statusBar`)
 /// and the selection has a value for it.
-pub(crate) fn selection_statistics(app: &mut SheetApp) -> Vec<String> {
+fn selection_statistics(app: &mut SheetApp, _ctx: &egui::Context, selecting: bool) -> Vec<String> {
     let on = app.session.prefs.status_bar;
     if !(on.average || on.count || on.numerical_count || on.minimum || on.maximum || on.sum) {
         return vec![];
@@ -558,9 +607,38 @@ pub(crate) fn selection_statistics(app: &mut SheetApp) -> Vec<String> {
         return vec![];
     }
     let ranges = &d.selection.ranges;
-    if !app.selection_stats.as_ref().is_some_and(|c| c.document == d.uid && c.sheet.as_ptr() == Arc::as_ptr(sh) && c.ranges == *ranges) {
-        app.selection_stats =
-            Some(CachedSelectionStats { document: d.uid, sheet: Arc::downgrade(sh), ranges: ranges.clone(), values: stats(sh, ranges) });
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(result) = app.selection_stats_job.as_ref().and_then(|job| job.poll(_ctx)) {
+        app.selection_stats_job = None;
+        if let Ok(cache) = result
+            && cache.key.matches(d.uid, sh, ranges)
+        {
+            app.selection_stats = Some(cache);
+        }
+    }
+    if !app.selection_stats.as_ref().is_some_and(|c| c.key.matches(d.uid, sh, ranges)) {
+        if selecting {
+            // A release frame samples the final range, avoiding one scan per drag frame.
+            return vec![];
+        }
+        let key = SelectionStatsKey { document: d.uid, sheet: Arc::downgrade(sh), ranges: ranges.clone() };
+        #[cfg(not(target_arch = "wasm32"))]
+        if ranges.iter().map(|r| u64::from(r.width()) * u64::from(r.height())).fold(0u64, u64::saturating_add) >= 32_768 {
+            // Limit the status bar to one scan at a time even if keyboard navigation changes the
+            // range repeatedly. A result for an older selection is discarded above.
+            if app.selection_stats_job.is_none() {
+                let sheet = sh.clone();
+                app.selection_stats_job = crate::app::background::Background::start("selection-statistics", move || {
+                    let values = stats(&sheet, &key.ranges);
+                    CachedSelectionStats { key, values }
+                }).ok();
+                if app.selection_stats_job.is_some() {
+                    _ctx.request_repaint();
+                }
+            }
+            return vec![];
+        }
+        app.selection_stats = Some(CachedSelectionStats { key, values: stats(sh, ranges) });
     }
     let Some(cache) = &app.selection_stats else { return vec![] };
     let st = &cache.values;
@@ -656,10 +734,10 @@ mod tests {
         app.run("view.statusBar", json!({"numericalCount": true, "minimum": true, "maximum": true})).unwrap();
         let parts = [("Average", "2"), ("Count", "3"), ("Numerical Count", "3"), ("Minimum", "1"), ("Maximum", "3"), ("Sum", "6")];
         let english: Vec<String> = parts.iter().map(|(label, value)| format!("{label}: {value}")).collect();
-        assert_eq!(super::selection_statistics(&mut app), english);
+        assert_eq!(super::selection_statistics(&mut app, &egui::Context::default(), false), english);
         app.ui.language = Language::It;
         let italian: Vec<String> = parts.iter().map(|(label, value)| format!("{}: {value}", Language::It.tr(label))).collect();
-        assert_eq!(super::selection_statistics(&mut app), italian, "each label as the right-click menu shows it");
+        assert_eq!(super::selection_statistics(&mut app, &egui::Context::default(), false), italian, "each label as the right-click menu shows it");
         assert!(italian.iter().zip(&english).all(|(it, en)| it != en), "the Italian catalog translates every label: {italian:?}");
     }
 
@@ -682,19 +760,46 @@ mod tests {
             app.run("cell.set", json!({"cell": cell, "input": input})).unwrap();
         }
         app.run("selection.set", json!({"range": "A1:A5"})).unwrap();
-        assert_eq!(super::selection_statistics(&mut app), ["Average: 4", "Count: 4", "Sum: 12"]);
+        assert_eq!(super::selection_statistics(&mut app, &egui::Context::default(), false), ["Average: 4", "Count: 4", "Sum: 12"]);
         app.run("view.statusBar", json!({"numericalCount": true, "minimum": true, "maximum": true})).unwrap();
-        assert_eq!(super::selection_statistics(&mut app), ["Average: 4", "Count: 4", "Numerical Count: 3", "Minimum: -1", "Maximum: 9", "Sum: 12"]);
+        assert_eq!(super::selection_statistics(&mut app, &egui::Context::default(), false), ["Average: 4", "Count: 4", "Numerical Count: 3", "Minimum: -1", "Maximum: 9", "Sum: 12"]);
         app.run("view.statusBar", json!({"average": false, "count": false, "sum": false})).unwrap();
-        assert_eq!(super::selection_statistics(&mut app), ["Numerical Count: 3", "Minimum: -1", "Maximum: 9"]);
+        assert_eq!(super::selection_statistics(&mut app, &egui::Context::default(), false), ["Numerical Count: 3", "Minimum: -1", "Maximum: 9"]);
         // Text only: Count and Numerical Count, nothing that needs a number.
         app.run("view.statusBar", json!({"average": true, "count": true, "sum": true})).unwrap();
         app.run("cell.set", json!({"cell": "B1", "input": "a"})).unwrap();
         app.run("cell.set", json!({"cell": "B2", "input": "b"})).unwrap();
         app.run("selection.set", json!({"range": "B1:B2"})).unwrap();
-        assert_eq!(super::selection_statistics(&mut app), ["Count: 2", "Numerical Count: 0"]);
+        assert_eq!(super::selection_statistics(&mut app, &egui::Context::default(), false), ["Count: 2", "Numerical Count: 0"]);
         app.run("selection.set", json!({"range": "A1"})).unwrap();
-        assert!(super::selection_statistics(&mut app).is_empty(), "one cell shows no statistics");
+        assert!(super::selection_statistics(&mut app, &egui::Context::default(), false).is_empty(), "one cell shows no statistics");
+    }
+
+    #[test]
+    fn tab_layout_is_reused_and_updates_after_sheet_metadata_changes() {
+        let mut workbook = Arc::new(lantern_grid_engine::model::Workbook::new());
+        let mut cache = super::SheetTabsCache::default();
+        let first = cache.layout(&workbook);
+        assert!(Arc::ptr_eq(&first, &cache.layout(&workbook)));
+        Arc::make_mut(&mut workbook).props.author = "Author".into();
+        assert!(Arc::ptr_eq(&first, &cache.layout(&workbook)));
+        Arc::make_mut(&mut workbook).sheet_mut(0).unwrap().name = "Renamed".into();
+        let next = cache.layout(&workbook);
+        assert!(!Arc::ptr_eq(&first, &next));
+        assert_eq!(next.sheets[0].1, "Renamed");
+        assert_ne!(next.signature, first.signature);
+    }
+
+    #[test]
+    fn selection_stats_key_rejects_new_range_and_changed_sheet() {
+        let mut sheet = Arc::new(Sheet::new("Sheet1"));
+        let ranges = [RangeRef::cell(lantern_grid_engine::core::CellRef::new(0, 0))];
+        let key = super::SelectionStatsKey { document: 1, sheet: Arc::downgrade(&sheet), ranges: ranges.to_vec() };
+        assert!(key.matches(1, &sheet, &ranges));
+        assert!(!key.matches(2, &sheet, &ranges));
+        assert!(!key.matches(1, &sheet, &[]));
+        Arc::make_mut(&mut sheet).show_gridlines = false;
+        assert!(!key.matches(1, &sheet, &ranges));
     }
 
     #[test]
@@ -702,7 +807,7 @@ mod tests {
         let mut app = workbook_abc();
         app.run("selection.set", json!({"range": "A1:A100"})).unwrap();
         app.run("view.statusBar", json!({"average": false, "count": false, "sum": false})).unwrap();
-        assert!(super::selection_statistics(&mut app).is_empty());
+        assert!(super::selection_statistics(&mut app, &egui::Context::default(), false).is_empty());
         assert!(app.selection_stats.is_none());
     }
 
@@ -712,16 +817,16 @@ mod tests {
         app.run("cell.set", json!({"cell": "B1", "input": "2"})).unwrap();
         app.run("cell.set", json!({"cell": "A1", "input": "=B1*3"})).unwrap();
         app.run("selection.set", json!({"range": "A1:A2"})).unwrap();
-        assert!(super::selection_statistics(&mut app).contains(&"Sum: 6".into()));
+        assert!(super::selection_statistics(&mut app, &egui::Context::default(), false).contains(&"Sum: 6".into()));
         for _ in 0..99 {
-            assert!(super::selection_statistics(&mut app).contains(&"Sum: 6".into()));
+            assert!(super::selection_statistics(&mut app, &egui::Context::default(), false).contains(&"Sum: 6".into()));
         }
         app.run("cell.set", json!({"cell": "B1", "input": "4"})).unwrap();
         app.run("selection.set", json!({"range": "A1:A2"})).unwrap();
-        assert!(super::selection_statistics(&mut app).contains(&"Sum: 12".into()));
+        assert!(super::selection_statistics(&mut app, &egui::Context::default(), false).contains(&"Sum: 12".into()));
         app.run("edit.undo", json!({})).unwrap();
         app.run("selection.set", json!({"range": "A1:A2"})).unwrap();
-        assert!(super::selection_statistics(&mut app).contains(&"Sum: 6".into()));
+        assert!(super::selection_statistics(&mut app, &egui::Context::default(), false).contains(&"Sum: 6".into()));
     }
 
     #[test]

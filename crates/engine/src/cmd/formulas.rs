@@ -1014,6 +1014,58 @@ fn calc_now(s: &mut Session, _: &Json) -> Result<Json> {
     Ok(json!({"cells": d.calc.last_recalc_cells}))
 }
 
+/// A full calculation captures workbook inputs without copying the old dependency graph.
+pub struct CalculationJob {
+    document: u64,
+    revision: u64,
+    wb: std::sync::Arc<crate::model::Workbook>,
+    calc: crate::calc::Calc,
+}
+
+impl CalculationJob {
+    pub fn new(d: &crate::DocState) -> Self {
+        Self { document: d.uid, revision: d.revision, wb: d.wb.clone(), calc: d.calc.fork_for_full_recalc() }
+    }
+
+    pub fn calculate(mut self) -> CalculatedWorkbook {
+        let mut wb = (*self.wb).clone();
+        self.calc.recalc_all(&mut wb);
+        CalculatedWorkbook {
+            document: self.document,
+            revision: self.revision,
+            snapshot: std::sync::Arc::downgrade(&self.wb),
+            wb,
+            calc: self.calc,
+        }
+    }
+}
+
+pub struct CalculatedWorkbook {
+    document: u64,
+    revision: u64,
+    snapshot: std::sync::Weak<crate::model::Workbook>,
+    wb: crate::model::Workbook,
+    calc: crate::calc::Calc,
+}
+
+impl CalculatedWorkbook {
+    pub fn finish(self, s: &mut Session, id: &str, params: Json) {
+        let Some(index) = s.document_index(self.document) else { return };
+        let d = &mut s.docs[index];
+        if d.revision != self.revision || self.snapshot.as_ptr() != std::sync::Arc::as_ptr(&d.wb) {
+            return;
+        }
+        // Navigation can change the active sheet without changing workbook content.
+        self.wb.set_active_sheet(d.wb.active_sheet());
+        d.wb = std::sync::Arc::new(self.wb);
+        d.calc = self.calc;
+        d.revision += 1;
+        if s.journal_paused == 0 {
+            s.push_journal(id, super::journal_params(&params));
+        }
+    }
+}
+
 fn calc_options(s: &mut Session, p: &Json) -> Result<Json> {
     let mode = match str_param(p, "mode") {
         Some("manual") => Some(CalcMode::Manual),
@@ -1271,5 +1323,25 @@ mod tests {
         empty.new_workbook();
         assert!(empty.execute("formulas.pasteName", json!({"list": true})).is_err());
         assert_eq!(empty.execute("formulas.pasteName", json!({})).unwrap()["names"], json!([]));
+    }
+}
+
+#[cfg(test)]
+mod background_calculation_tests {
+    use super::*;
+
+    #[test]
+    fn calculation_completion_preserves_newer_edits() {
+        let mut s = Session::new();
+        s.new_workbook();
+        s.execute("cell.set", json!({"cell": "A1", "input": "1"})).unwrap();
+        s.execute("cell.set", json!({"cell": "B1", "input": "=A1*2"})).unwrap();
+        let result = CalculationJob::new(s.doc().unwrap()).calculate();
+        s.execute("cell.set", json!({"cell": "A1", "input": "3"})).unwrap();
+        let revision = s.doc().unwrap().revision;
+        result.finish(&mut s, "formulas.calculateNow", json!({}));
+        let d = s.doc().unwrap();
+        assert_eq!(d.revision, revision);
+        assert_eq!(d.wb.active().unwrap().value(CellRef::new(0, 1)), Value::Number(6.0));
     }
 }

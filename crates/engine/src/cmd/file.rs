@@ -45,20 +45,61 @@ fn new_workbook(s: &mut Session, p: &Json) -> Result<Json> {
 }
 
 fn open(s: &mut Session, p: &Json) -> Result<Json> {
-    let (name, bytes) = if let Some(b) = str_param(p, "base64") {
-        (str_param(p, "name").unwrap_or("Book.xlsx").to_string(), crate::io::base64_decode(b).ok_or_else(|| bad("file.open", "invalid base64"))?)
-    } else if let Some(path) = str_param(p, "path") {
-        // Already open? Switch to it.
-        if let Some(i) = s.documents().iter().position(|d| d.path.as_deref() == Some(path)) {
-            s.set_active(i);
-            return Ok(json!({"index": i, "alreadyOpen": true}));
-        }
-        (path.to_string(), crate::io::read_file(path)?)
-    } else {
+    if let Some(path) = str_param(p, "path").filter(|_| str_param(p, "base64").is_none())
+        && let Some(result) = activate_open_path(s, path)
+    {
+        return Ok(result);
+    }
+    if str_param(p, "base64").is_none() && str_param(p, "path").is_none() {
         s.ui_requests.push(crate::UiRequest::Dialog("open".into(), json!({})));
         return ok();
+    }
+    Ok(install_open(s, prepare_open(p)?))
+}
+
+fn activate_open_path(s: &mut Session, path: &str) -> Option<Json> {
+    let i = s.documents().iter().position(|d| d.path.as_deref() == Some(path))?;
+    s.set_active(i);
+    Some(json!({"index": i, "alreadyOpen": true}))
+}
+
+/// A parsed and calculated workbook ready to attach to the session.
+pub struct PreparedOpen {
+    doc: DocState,
+    warnings: Vec<String>,
+}
+
+/// Checks file access on the submitting thread before returning a job that can cross threads.
+pub struct OpenJob {
+    params: Json,
+}
+
+impl OpenJob {
+    pub fn path(path: &str) -> Result<Self> {
+        crate::io::script_sandbox_check(path)?;
+        Ok(Self { params: json!({"path": path}) })
+    }
+
+    pub fn params(&self) -> &Json {
+        &self.params
+    }
+
+    pub fn prepare(self) -> (Json, Result<PreparedOpen>) {
+        let prepared = prepare_open(&self.params);
+        (self.params, prepared)
+    }
+}
+
+/// Reads, imports and calculates a workbook without access to the live session.
+fn prepare_open(p: &Json) -> Result<PreparedOpen> {
+    let (name, bytes) = if let Some(b) = str_param(p, "base64") {
+        (str_param(p, "name").unwrap_or("Book.xlsx").to_string(), crate::io::base64_decode(b).ok_or_else(|| bad("file.open", "invalid base64"))?)
+    } else {
+        let path = str_param(p, "path").ok_or_else(|| bad("file.open", "missing path"))?;
+        (path.to_string(), crate::io::read_file(path)?)
     };
-    let encrypted = lantern_grid_xlsx::sniff(&bytes) == lantern_grid_xlsx::Format::Encrypted;
+    let format = lantern_grid_xlsx::sniff(&bytes);
+    let encrypted = format == lantern_grid_xlsx::Format::Encrypted;
     let (mut wb, warnings) = crate::io::open_bytes_with(&name, &bytes, str_param(p, "password"), bool_param(p, "csvAsText").unwrap_or(false))?;
     // A password to modify: the right one or a read-only open, or the workbook doesn't open.
     let mut read_only = false;
@@ -83,7 +124,7 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
     };
     let imported =
         matches!(crate::io::FileKind::from_path(&name), Some(crate::io::FileKind::Ods | crate::io::FileKind::Xlsb | crate::io::FileKind::Xls))
-            || matches!(lantern_grid_xlsx::sniff(&bytes), lantern_grid_xlsx::Format::Ods | lantern_grid_xlsx::Format::Xlsb | lantern_grid_xlsx::Format::Xls);
+            || matches!(format, lantern_grid_xlsx::Format::Ods | lantern_grid_xlsx::Format::Xlsb | lantern_grid_xlsx::Format::Xls);
     let title = if imported {
         format!("{} (imported).xlsx", std::path::Path::new(&name).file_stem().and_then(std::ffi::OsStr::to_str).unwrap_or("Book"))
     } else {
@@ -93,19 +134,45 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
     // workbook decrypted with its password, so Save never replaces the encrypted original with
     // an unprotected copy.
     let path = str_param(p, "path").filter(|_| !imported && !encrypted && !read_only).map(str::to_string);
-    // Replace an untouched blank Book1 like Excel does.
-    if s.documents().len() == 1
-        && s.active().is_some_and(|d| d.path.is_none() && !d.is_dirty() && d.undo.is_empty() && d.wb.sheets.iter().all(|sh| sh.cells.is_empty()))
-    {
-        s.close_document(0);
-    }
     // Someone else may have made the file: its active content asks before it runs.
     let mut doc = DocState::new(wb, path, title, crate::Trust::FromFile);
     if read_only {
         doc.read_only_source = str_param(p, "path").map(str::to_string);
     }
-    if crate::io::FileKind::from_path(&name).is_none() && lantern_grid_xlsx::sniff(&bytes) == lantern_grid_xlsx::Format::Xlsx {
+    if crate::io::FileKind::from_path(&name).is_none() && format == lantern_grid_xlsx::Format::Xlsx {
         doc.content_kind = Some(crate::io::FileKind::Xlsx);
+    }
+    Ok(PreparedOpen { doc, warnings })
+}
+
+/// Completes a background open under the ordinary command rules. If another caller opened the
+/// same file in the meantime, keep the live document and discard the prepared copy.
+pub fn finish_open(s: &mut Session, params: Json, prepared: Result<PreparedOpen>) -> Result<Json> {
+    s.execute_with("file.open", params, |s, p, _| {
+        if let Some(path) = str_param(p, "path").filter(|_| str_param(p, "base64").is_none())
+            && let Some(result) = activate_open_path(s, path)
+        {
+            return Ok(result);
+        }
+        Ok(install_open(s, prepared?))
+    })
+}
+
+/// The UI can bring an already open path forward without starting a disk read.
+pub fn open_existing(s: &mut Session, params: &Json) -> Option<Result<Json>> {
+    let path = str_param(params, "path").filter(|_| str_param(params, "base64").is_none())?;
+    s.documents().iter().any(|d| d.path.as_deref() == Some(path)).then(|| {
+        s.execute_with("file.open", params.clone(), |s, _, _| Ok(activate_open_path(s, path).expect("path was found")))
+    })
+}
+
+fn install_open(s: &mut Session, prepared: PreparedOpen) -> Json {
+    let PreparedOpen { doc, warnings } = prepared;
+    // Replace an untouched blank Book1 like Excel does.
+    if s.documents().len() == 1
+        && s.active().is_some_and(|d| d.path.is_none() && !d.is_dirty() && d.undo.is_empty() && d.wb.sheets.iter().all(|sh| sh.cells.is_empty()))
+    {
+        s.close_document(0);
     }
     let i = s.add_document(doc);
     // The decrypted-workbook notice is for the info bar, not a message box.
@@ -117,10 +184,8 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
         }
         s.ui_requests.push(crate::UiRequest::Message(message));
     }
-    let d = s.doc()?;
-    Ok(
-        json!({"index": i, "title": d.display_title(), "sheets": d.wb.sheets.iter().map(|s| s.name.clone()).collect::<Vec<_>>(), "warnings": warnings}),
-    )
+    let d = &s.documents()[i];
+    json!({"index": i, "title": d.display_title(), "sheets": d.wb.sheets.iter().map(|s| s.name.clone()).collect::<Vec<_>>(), "warnings": warnings})
 }
 
 /// Whether two paths name one file, whatever their spelling (`./book.xlsx`, a symlink).
@@ -139,48 +204,134 @@ fn save(s: &mut Session, p: &Json) -> Result<Json> {
             return ok();
         }
     };
-    if s.active().and_then(|d| d.read_only_source.as_deref()).is_some_and(|src| same_file(src, &path)) {
-        return Err(bad("file.save", "is reserved by its author and open read-only. Save As to another file."));
+    // Saving as PDF prints the active sheet without changing the workbook's save state.
+    let job = SaveJob::snapshot(s.doc()?, path);
+    if is_pdf(&job.path) {
+        job.check_destination()?;
+        return super::print::export_pdf(s, &json!({"path": job.path}));
     }
-    // A PDF is a print of the sheet (Page Setup applies), not a copy of the workbook: the
-    // document keeps its file and its unsaved changes.
-    if std::path::Path::new(&path).extension().and_then(std::ffi::OsStr::to_str).is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
-        return super::print::export_pdf(s, &json!({"path": path}));
+    let result = job.write_workbook(&job.wb)?;
+    drop(job);
+    Ok(result.apply(s).expect("synchronous save still owns its document revision"))
+}
+
+pub fn is_pdf(path: &str) -> bool {
+    std::path::Path::new(path).extension().and_then(std::ffi::OsStr::to_str).is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+}
+
+/// Immutable snapshot of the document and the metadata needed to write it.
+pub struct SaveJob {
+    document: u64,
+    revision: u64,
+    wb: std::sync::Arc<lantern_grid_model::Workbook>,
+    sheet: usize,
+    path: String,
+    kind: Option<crate::io::FileKind>,
+    read_only_source: Option<String>,
+}
+
+impl SaveJob {
+    pub fn new(d: &DocState, path: String) -> Result<Self> {
+        crate::io::script_sandbox_check(&path)?;
+        Ok(Self::snapshot(d, path))
     }
-    let d = s.doc_mut()?;
-    // The document's own file keeps the format its content had when opened; any other path
-    // goes by its extension. Relative paths to linked workbooks are rewritten for the new folder.
-    let kind = crate::io::FileKind::from_path(&path).or(d.content_kind.filter(|_| d.path.as_deref() == Some(path.as_str())));
-    let rebased = crate::io::source_dir(&path).and_then(|f| lantern_grid_xlsx::rebase_links(&d.wb, &f));
-    let wb = rebased.as_ref().unwrap_or(&d.wb);
-    let bytes = match kind {
-        Some(kind) => crate::io::save_bytes_as(wb, &path, kind)?,
-        None => crate::io::save_bytes(wb, &path)?,
-    };
-    crate::io::write_file(&path, &bytes)?;
-    // Only a field the user was not told about yet raises the notice: a known path is no proof,
-    // since a Distinct Count added after an earlier save is still unreported.
-    let distinct = distinct_count_fields(wb);
-    let distinct_notice = kind == Some(crate::io::FileKind::Xlsx) && distinct.iter().any(|f| !d.distinct_disclosed.contains(f));
-    if kind == Some(crate::io::FileKind::Xlsx) {
-        d.distinct_disclosed = distinct;
-    }
-    // Only a full-fidelity format clears the dirty flag and becomes the document's file.
-    if matches!(kind, Some(crate::io::FileKind::Xlsx | crate::io::FileKind::Json)) {
-        // The new file is the workbook's own now, so `CELL("filename")` reports it (#1489). Set
-        // before the `saved` snapshot, or the workbook would read as dirty the moment it was
-        // saved; and only when it changes, so an ordinary Save does not clone the workbook.
-        let file = crate::io::source_path(&path);
-        if d.wb.source_path != file {
-            std::sync::Arc::make_mut(&mut d.wb).source_path = file;
+
+    fn snapshot(d: &DocState, path: String) -> Self {
+        // The document's own file keeps the format its content had when opened.
+        let kind = crate::io::FileKind::from_path(&path).or(d.content_kind.filter(|_| d.path.as_deref() == Some(path.as_str())));
+        Self {
+            document: d.uid,
+            revision: d.revision,
+            wb: d.wb.clone(),
+            sheet: d.wb.active_sheet(),
+            path,
+            kind,
+            read_only_source: d.read_only_source.clone(),
         }
-        d.saved = d.wb.clone();
-        d.path = Some(path.clone());
     }
-    if distinct_notice {
-        s.ui_requests.push(crate::UiRequest::Message(DISTINCT_COUNT_NOTICE.into()));
+
+    fn check_destination(&self) -> Result<()> {
+        if self.read_only_source.as_deref().is_some_and(|src| same_file(src, &self.path)) {
+            return Err(bad("file.save", "is reserved by its author and open read-only. Save As to another file."));
+        }
+        Ok(())
     }
-    Ok(json!({"path": path, "bytes": bytes.len()}))
+
+    /// Serializes and writes the captured revision. The caller serializes writes in submission order.
+    pub fn write(self) -> Result<WrittenSave> {
+        // The live workbook's active sheet is atomic and changes on window activation.
+        let wb = (*self.wb).clone();
+        wb.set_active_sheet(self.sheet);
+        self.write_workbook(&wb)
+    }
+
+    fn write_workbook(&self, wb: &lantern_grid_model::Workbook) -> Result<WrittenSave> {
+        self.check_destination()?;
+        let rebased = crate::io::source_dir(&self.path).and_then(|f| lantern_grid_xlsx::rebase_links(wb, &f));
+        let wb = rebased.as_ref().unwrap_or(wb);
+        let bytes = match self.kind {
+            Some(kind) => crate::io::save_bytes_as(wb, &self.path, kind)?,
+            None => crate::io::save_bytes(wb, &self.path)?,
+        };
+        crate::io::write_file(&self.path, &bytes)?;
+        let distinct = (self.kind == Some(crate::io::FileKind::Xlsx)).then(|| distinct_count_fields(wb));
+        let full_fidelity = matches!(self.kind, Some(crate::io::FileKind::Xlsx | crate::io::FileKind::Json));
+        let source = full_fidelity.then(|| crate::io::source_path(&self.path));
+        Ok(WrittenSave {
+            document: self.document,
+            revision: self.revision,
+            snapshot: std::sync::Arc::downgrade(&self.wb),
+            path: self.path.clone(),
+            bytes: bytes.len(),
+            distinct,
+            source,
+        })
+    }
+}
+
+pub struct WrittenSave {
+    document: u64,
+    revision: u64,
+    snapshot: std::sync::Weak<lantern_grid_model::Workbook>,
+    path: String,
+    bytes: usize,
+    distinct: Option<Vec<(usize, usize, usize)>>,
+    // An outer Some means this was a full-fidelity save, even if the path could not be resolved.
+    source: Option<Option<std::path::PathBuf>>,
+}
+
+impl WrittenSave {
+    fn apply(self, s: &mut Session) -> Option<Json> {
+        let index = s.document_index(self.document)?;
+        let d = &mut s.docs[index];
+        if d.revision != self.revision || self.snapshot.as_ptr() != std::sync::Arc::as_ptr(&d.wb) {
+            return None;
+        }
+        let distinct_notice = self.distinct.is_some_and(|fields| {
+            let notice = fields.iter().any(|f| !d.distinct_disclosed.contains(f));
+            d.distinct_disclosed = fields;
+            notice
+        });
+        if let Some(file) = self.source {
+            // Set the new CELL("filename") source before taking the clean snapshot.
+            if d.wb.source_path != file {
+                std::sync::Arc::make_mut(&mut d.wb).source_path = file;
+            }
+            d.saved = d.wb.clone();
+            d.path = Some(self.path.clone());
+        }
+        if distinct_notice {
+            s.ui_requests.push(crate::UiRequest::Message(DISTINCT_COUNT_NOTICE.into()));
+        }
+        Some(json!({"path": self.path, "bytes": self.bytes}))
+    }
+
+    /// Updates the live session only if the saved document still has the captured revision.
+    pub fn finish(self, s: &mut Session, id: &str, params: Json) {
+        if self.apply(s).is_some() && s.journal_paused == 0 {
+            s.push_journal(id, super::journal_params(&params));
+        }
+    }
 }
 
 /// Shown when a workbook with a Distinct Count PivotTable value field is saved as .xlsx for the first time (#3336): the
@@ -250,14 +401,81 @@ fn export(s: &mut Session, p: &Json, ext: &str) -> Result<Json> {
     if p.get("sheet").is_some() {
         wb.set_active_sheet(target_sheet(s, p)?);
     }
-    let target = if path.ends_with(&format!(".{ext}")) { path.clone() } else { format!("{path}.{ext}") };
+    write_export(&wb, &path, ext, p)
+}
+
+fn write_export(wb: &lantern_grid_model::Workbook, path: &str, ext: &str, p: &Json) -> Result<Json> {
+    let target = if path.ends_with(&format!(".{ext}")) { path.to_string() } else { format!("{path}.{ext}") };
     let bytes = if ext == "csv" && bool_param(p, "values").unwrap_or(false) {
-        crate::io::csv_values_bytes(&wb)?
+        crate::io::csv_values_bytes(wb)?
     } else {
-        crate::io::save_bytes(&wb, &target)?
+        crate::io::save_bytes(wb, &target)?
     };
     crate::io::write_file(&target, &bytes)?;
     Ok(json!({"path": target, "bytes": bytes.len()}))
+}
+
+/// An export always writes the workbook revision selected at submission.
+pub struct ExportJob {
+    wb: std::sync::Arc<lantern_grid_model::Workbook>,
+    sheet: usize,
+    title: String,
+    source_path: String,
+    id: &'static str,
+    params: Json,
+}
+
+impl ExportJob {
+    pub fn new(s: &Session, id: &'static str, params: Json) -> Result<Self> {
+        let d = s.doc()?;
+        if let Some(path) = str_param(&params, "path") {
+            crate::io::script_sandbox_check(path)?;
+        }
+        let sheet = if matches!(id, "file.exportCsv" | "file.exportHtml") && params.get("sheet").is_some() {
+            target_sheet(s, &params)?
+        } else {
+            d.wb.active_sheet()
+        };
+        Ok(Self {
+            wb: d.wb.clone(),
+            sheet,
+            title: d.display_title(),
+            source_path: d.path.clone().unwrap_or_default(),
+            id,
+            params,
+        })
+    }
+
+    pub fn write(self) -> Result<WrittenExport> {
+        let wb = (*self.wb).clone();
+        wb.set_active_sheet(self.sheet);
+        let request = match self.id {
+            "file.exportPdf" => super::print::export_pdf_snapshot(&wb, &self.title, &self.source_path, &self.params)?.1,
+            "file.exportCsv" | "file.exportHtml" => {
+                let path = str_param(&self.params, "path").ok_or_else(|| bad("file.export", "missing `path`"))?;
+                let ext = if self.id == "file.exportCsv" { "csv" } else { "html" };
+                write_export(&wb, path, ext, &self.params)?;
+                None
+            }
+            _ => return Err(bad("file.export", "unsupported export command")),
+        };
+        Ok(WrittenExport { request, id: self.id, params: self.params })
+    }
+}
+
+pub struct WrittenExport {
+    request: Option<crate::UiRequest>,
+    id: &'static str,
+    params: Json,
+}
+
+impl WrittenExport {
+    pub fn finish(self, s: &mut Session) {
+        s.ui_requests.extend(self.request);
+        if s.journal_paused == 0 {
+            s.push_journal(self.id, super::journal_params(&self.params));
+        }
+    }
 }
 
 fn properties(s: &mut Session, p: &Json) -> Result<Json> {
@@ -327,4 +545,51 @@ fn close_window(s: &mut Session, p: &Json) -> Result<Json> {
     }
     s.close_window(id);
     Ok(json!({"closed": true, "document": true}))
+}
+
+#[cfg(test)]
+mod background_save_tests {
+    use super::*;
+
+    fn saved_result(s: &Session) -> WrittenSave {
+        let d = s.active().unwrap();
+        WrittenSave {
+            document: d.uid,
+            revision: d.revision,
+            snapshot: std::sync::Arc::downgrade(&d.wb),
+            path: "saved.xlsx".into(),
+            bytes: 1,
+            distinct: None,
+            source: Some(Some(std::path::PathBuf::from("saved.xlsx"))),
+        }
+    }
+
+    #[test]
+    fn background_file_jobs_check_the_submitting_threads_sandbox() {
+        let mut s = Session::new();
+        s.new_workbook();
+        let _sandbox = crate::io::ScriptSandbox::enter();
+        assert!(OpenJob::path("book.xlsx").is_err());
+        assert!(SaveJob::new(s.doc().unwrap(), "book.xlsx".into()).is_err());
+        assert!(ExportJob::new(&s, "file.exportCsv", json!({"path": "book.csv"})).is_err());
+    }
+
+    #[test]
+    fn save_completion_targets_the_saved_document_and_drops_stale_revisions() {
+        let mut s = Session::new();
+        let index = s.new_workbook();
+        s.execute("cell.set", json!({"cell": "A1", "input": "1"})).unwrap();
+        let stale = saved_result(&s);
+        s.execute("cell.set", json!({"cell": "A1", "input": "2"})).unwrap();
+        stale.finish(&mut s, "file.save", json!({}));
+        assert!(s.active().unwrap().is_dirty());
+        assert!(s.active().unwrap().path.is_none());
+
+        let current = saved_result(&s);
+        let other = s.new_workbook();
+        current.finish(&mut s, "file.save", json!({}));
+        assert_eq!(s.active_index(), other);
+        assert_eq!(s.documents()[index].path.as_deref(), Some("saved.xlsx"));
+        assert!(!s.documents()[index].is_dirty());
+    }
 }

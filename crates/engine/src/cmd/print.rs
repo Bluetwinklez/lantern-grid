@@ -224,16 +224,31 @@ fn build_pdf(s: &mut Session, p: &Json, cmd: &str) -> Result<(Vec<u8>, usize)> {
     let opts = PrintOptions::from_params(p, cmd)?;
     let d = s.doc()?;
     let lays = layouts(&d.wb, &opts);
-    let path = d.path.clone().unwrap_or_default();
-    let pdf = render_pdf(&d.wb, &lays, &d.display_title(), &path)?;
+    let pdf = render_pdf(&d.wb, &lays, &d.display_title(), d.path.as_deref().unwrap_or_default())?;
     if pdf.missing_arabic_font {
         s.ui_requests.push(crate::UiRequest::Message(MISSING_ARABIC_FONT.into()));
     }
     Ok((pdf.bytes, pdf.pages))
 }
 
+fn render_for_command(wb: &Workbook, title: &str, path: &str, p: &Json, cmd: &str) -> Result<RenderedPdf> {
+    let opts = PrintOptions::from_params(p, cmd)?;
+    let lays = layouts(wb, &opts);
+    render_pdf(wb, &lays, title, path)
+}
+
 pub(crate) fn export_pdf(s: &mut Session, p: &Json) -> Result<Json> {
     let (bytes, pages) = build_pdf(s, p, "file.exportPdf")?;
+    write_pdf(bytes, pages, p)
+}
+
+pub(super) fn export_pdf_snapshot(wb: &Workbook, title: &str, path: &str, p: &Json) -> Result<(Json, Option<crate::UiRequest>)> {
+    let pdf = render_for_command(wb, title, path, p, "file.exportPdf")?;
+    let notice = pdf.missing_arabic_font.then(|| crate::UiRequest::Message(MISSING_ARABIC_FONT.into()));
+    Ok((write_pdf(pdf.bytes, pdf.pages, p)?, notice))
+}
+
+fn write_pdf(bytes: Vec<u8>, pages: usize, p: &Json) -> Result<Json> {
     match str_param(p, "path").filter(|x| !x.is_empty()) {
         Some(path) => {
             crate::io::write_file(path, &bytes)?;

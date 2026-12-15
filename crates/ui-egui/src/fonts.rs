@@ -220,13 +220,19 @@ fn catalog_now() -> Option<&'static [Face]> {
 /// Start cataloging the installed fonts on a background thread, so the first frame doesn't wait for
 /// it. A no-op on wasm and after the scan has started.
 pub fn start_scan() {
+    #[cfg(not(target_arch = "wasm32"))]
+    start_scan_with_notify(|| {});
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn start_scan_with_notify(notify: impl FnOnce() + Send + 'static) {
     static STARTED: OnceLock<()> = OnceLock::new();
     STARTED.get_or_init(|| {
-        #[cfg(not(target_arch = "wasm32"))]
         if CATALOG.get().is_none() {
             // A failed spawn leaves the scan to the first blocking lookup.
-            let _ = std::thread::Builder::new().name("font-scan".into()).spawn(|| {
+            let _ = std::thread::Builder::new().name("font-scan".into()).spawn(move || {
                 catalog();
+                notify();
             });
         }
     });

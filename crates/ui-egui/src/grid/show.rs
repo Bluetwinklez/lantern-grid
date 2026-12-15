@@ -6,7 +6,7 @@ use super::geo::Geo;
 use super::interact::{interact, paint_freeze_handles};
 use super::menus::{context_menu, error_check_tag, fill_menu, fill_options_tag, filter_menu, header_menu, object_menu};
 use super::quadrant::{QuadrantPaint, mirror_painted, paint_quadrant};
-use super::selection::{SelectionPaintInput, paint_selection};
+use super::selection::{SelectionPaintInput, outline_bands, paint_selection, range_in_pane};
 use super::tables::{TableHeading, paint_filter_button, table_headings};
 use super::{
     Align2, Arc, CfCache, Color32, DISPLAY_SCALE, Drag, MAX_COLS, MAX_ROWS, Painter, PaneQuad, RangeRef, Rect, Sense, Sheet, SheetApp, Stroke,
@@ -178,7 +178,9 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
     // A rule over a whole column scans it for its statistics: done once per change of the sheet,
     // not every frame.
     let cf_sheet = wb.sheets.get(si).map(Arc::downgrade);
+    let animate_copy = update_copy_phase(app, place, now);
     let mut cf = kept_cf(app, &wb, si);
+    app.grid.merges.update(&wb.sheets[si]);
     let quads = if geo.paper.is_some() {
         crate::paper_view::paint_pages(
             crate::paper_view::PagePaintInput {
@@ -243,7 +245,9 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
     // takes its colour too instead of showing a light square in dark mode.
     ui.painter().rect_filled(Rect::from_min_max(pos2(track_x.0, rect.top()), pos2(track_x.1, rect.bottom())), 0.0, t.tab_bar);
     vertical_scrollbar(app, ui, sh, &geo, track_x, max_y, &t);
-    update_clipboard_repaint(app, ui, now);
+    if animate_copy && ui.input(|input| input.focused) && copy_outline_visible(app, &geo, sh, &quads) {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
+    }
 }
 
 /// The vertical scroll bar's width: none when the workbook hides it (File › Options ›
@@ -256,16 +260,31 @@ fn vertical_scroll_track(available: Rect, grid: Rect, rtl: bool) -> (f32, f32) {
     if rtl { (available.left(), grid.left()) } else { (grid.right(), available.right()) }
 }
 
-fn update_clipboard_repaint(app: &mut SheetApp, ui: &egui::Ui, now: f64) {
-    if ui.input(|input| input.focused)
-        && app.session.clipboard.as_ref().is_some_and(|clip| {
-            app.session.active().is_some_and(|doc| doc.uid == clip.doc_uid && doc.wb.active_sheet() == clip.sheet)
-        })
-    {
-        // By the clock, not per frame: a gliding outline repaints more often than the ants step.
-        app.grid.marching_phase = crate::selection_glide::ants_phase(now);
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
+const COPY_ANIMATION_SECONDS: f64 = 2.0;
+
+fn update_copy_phase(app: &mut SheetApp, place: (u64, usize), now: f64) -> bool {
+    let Some(clip) = &app.session.clipboard else {
+        app.grid.copy_outline_started = None;
+        return false;
+    };
+    let key = (clip.doc_uid, clip.sheet, clip.range);
+    let clock = &mut app.grid.copy_outline_started;
+    if clock.is_none_or(|(previous, _)| previous != key) {
+        *clock = Some((key, now));
     }
+    let elapsed = now - clock.as_ref().map_or(now, |(_, start)| *start);
+    let phase_time = if app.ui.animations { elapsed.clamp(0.0, COPY_ANIMATION_SECONDS) } else { 0.0 };
+    app.grid.marching_phase = crate::selection_glide::ants_phase(phase_time);
+    app.ui.animations && (clip.doc_uid, clip.sheet) == place && elapsed < COPY_ANIMATION_SECONDS
+}
+
+fn copy_outline_visible(app: &SheetApp, geo: &Geo, sheet: &Sheet, quads: &[PaneQuad]) -> bool {
+    let Some(clip) = &app.session.clipboard else { return false };
+    let areas = if clip.areas.is_empty() { std::slice::from_ref(&clip.range) } else { clip.areas.as_slice() };
+    quads.iter().any(|(rows, cols, pane)| {
+        range_in_pane(clip.range, *rows, *cols)
+            && areas.iter().any(|area| !outline_bands(geo.range_rect(sheet, *area).expand(0.5), 2.0, *pane).is_empty())
+    })
 }
 
 struct ActiveCellVisibility<'a, F> {
@@ -468,6 +487,7 @@ fn paint_panes(input: PanesInput<'_>, cf: &mut CfCache) -> Vec<PaneQuad> {
             sheet: sh,
             rows: *rows,
             cols: *cols,
+            merge_index: &app.grid.merges,
             cf,
             tokens: t,
             active_row,

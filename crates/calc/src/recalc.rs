@@ -328,6 +328,12 @@ impl Calc {
         cells.into_iter().filter(|c| self.graph.nodes.contains_key(&(sheet, *c))).map(|c| (sheet, c)).collect()
     }
 
+    /// Seeds a full recalculation on another thread. The pass rebuilds its dependencies and
+    /// spill indexes, so only the clock, RNG and prior circular diagnostic need to carry over.
+    pub fn fork_for_full_recalc(&self) -> Self {
+        Self { rng: self.rng, fixed_now: self.fixed_now, circular: self.circular.clone(), ..Self::new() }
+    }
+
     /// Recalculates every formula (F9 / Ctrl+Alt+F9, and after loading).
     pub fn recalc_all(&mut self, wb: &mut Workbook) {
         self.rebuild(wb);

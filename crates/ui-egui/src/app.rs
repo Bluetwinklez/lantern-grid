@@ -12,12 +12,16 @@ use super::{
     keytips, macro_ui, panes, pivot_pane, printing, ribbon, tabs, text_box, theme, widgets,
 };
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod background;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod calculation;
 mod clipboard;
 mod commands;
 mod editing;
 #[cfg(test)]
 pub(crate) use editing::{DRAFT_CODE_HIDDEN, DRAFT_SHEET_GONE};
-mod files;
+pub(crate) mod files;
 mod fonts;
 mod input;
 mod keys;
@@ -60,6 +64,14 @@ impl SheetApp {
             fonts_set: false,
             prepared_fonts: false,
             selection_stats: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            selection_stats_job: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            file_jobs: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            calculation: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            wake_background_logic: false,
             fonts_bound: Vec::new(),
             fonts_seen: (0, 0),
             fonts_rebind: false,
@@ -96,12 +108,9 @@ impl SheetApp {
         }
     }
 
-    /// One-time context setup: start cataloging the machine's fonts, then install the fonts and
-    /// visuals. Workbook-specific fonts are bound later, once the scan is done (see [`logic`]).
-    ///
-    /// [`logic`]: SheetApp::logic
+    /// One-time context setup for the fonts and visuals needed to paint. The installed font
+    /// catalog is started after the first paint; workbook fonts are bound once it is available.
     pub fn setup_context(ctx: &egui::Context, dark: bool) {
-        crate::fonts::start_scan();
         Self::setup_context_for_language(ctx, dark, i18n::Language::En);
     }
 
@@ -147,6 +156,10 @@ impl SheetApp {
         updates_ui::tick(self, ctx);
         // Files read asynchronously (web file picker, dropped files).
         self.poll_async_opens();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_file_jobs(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_calculation(ctx);
         self.autosave(ctx);
         self.update_title(ctx);
         self.request_hidden_paint(ctx);
@@ -228,6 +241,13 @@ impl SheetApp {
         if self.chrome.title_bar {
             ribbon::title_bar(self, ui);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(label) = self.file_jobs.progress().or(self.calculation.as_ref().map(|_| "Calculating workbook...")) {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(self.ui.language.tr(label));
+            });
+        }
         if self.backstage.is_some() {
             // File tab: the Backstage view replaces everything below the title bar.
             backstage::show(self, ui);
@@ -273,6 +293,11 @@ impl SheetApp {
             self.run_framework_dialogs(ui);
         }
         self.flush_viewport_commands(&ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        if std::mem::take(&mut self.wake_background_logic) {
+            // A menu command or file drop in a child window still needs root logic to poll.
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        }
         // Requests are admitted in `logic`, for the root viewport, so only its pass issues them.
         if ctx.viewport_id() == egui::ViewportId::ROOT {
             control::issue_screenshots(self, &ctx);
@@ -289,6 +314,11 @@ impl SheetApp {
             }
         }
         self.perf.last = now;
+        #[cfg(not(target_arch = "wasm32"))]
+        if !self.prepared_fonts {
+            let ctx = ctx.clone();
+            crate::fonts::start_scan_with_notify(move || ctx.request_repaint());
+        }
         // The step is applied only after a completed UI pass. A discarded or repeated pass of the
         // same frame must not offer it again (grid sizing calls `ui` more than once per frame);
         // provenance is the injected pass number, so only a pass that missed input handling is
@@ -544,6 +574,15 @@ mod lifecycle_tests {
         app.grid.last_autosave = monotonic_ms() - 3000.0;
 
         let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while app.file_work_pending() {
+                assert!(std::time::Instant::now() < deadline, "autosave did not complete");
+                let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
         assert!(path.exists(), "a hidden logic-only tick saves a dirty workbook with a file");
         assert!(!app.session.active().unwrap().is_dirty(), "the save clears the dirty state");
         let saved_at = app.grid.last_autosave;
