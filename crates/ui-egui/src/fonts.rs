@@ -384,24 +384,6 @@ pub fn bind_faces(fonts: &mut egui::FontDefinitions, family: &str, faces: &[Face
     bound
 }
 
-/// The role families currently bound to font data. `cell_family` consults this, so it never names a
-/// family egui hasn't been given.
-static BOUND: OnceLock<std::sync::RwLock<HashSet<String>>> = OnceLock::new();
-
-fn bound() -> &'static std::sync::RwLock<HashSet<String>> {
-    BOUND.get_or_init(|| std::sync::RwLock::new(HashSet::new()))
-}
-
-/// Record the role families a freshly built [`egui::FontDefinitions`] bound.
-pub fn set_bound(keys: impl IntoIterator<Item = String>) {
-    *bound().write().unwrap_or_else(std::sync::PoisonError::into_inner) = keys.into_iter().collect();
-}
-
-/// Is this exact role family bound to font data?
-pub fn is_bound(role: &str) -> bool {
-    bound().read().unwrap_or_else(std::sync::PoisonError::into_inner).contains(role)
-}
-
 /// Roles drawn with a face that lacks their slant or weight (Arial Black has one face only), as
 /// `{role}|slant` and `{role}|bold`. Excel imitates the missing style (observed in its PDF: a cell in
 /// Arial Black, bold italic, is slanted by 1/3 and outlined about 1/36 of its size thick).
@@ -423,23 +405,24 @@ fn set_synthetic(role: &str, style: &str, on: bool) {
     }
 }
 
-fn is_synthetic(role: &str, style: &str) -> bool {
-    is_bound(role) && synthetic().read().unwrap_or_else(|e| e.into_inner()).contains(&format!("{role}|{style}"))
+fn is_synthetic(family: &egui::FontFamily, style: &str) -> bool {
+    match family {
+        egui::FontFamily::Name(role) if role.starts_with("fnt:") => {
+            synthetic().read().unwrap_or_else(|e| e.into_inner()).contains(&format!("{role}|{style}"))
+        }
+        _ => false,
+    }
 }
 
-/// Does italic text in this installed family have to be slanted when drawn (no italic face)?
-pub fn is_slanted(family: &str, bold: bool) -> bool {
-    is_synthetic(&role_key(family, bold, true), SLANT)
+/// Does the resolved cell font family need an imitated slant?
+pub(crate) fn is_slanted(family: &egui::FontFamily) -> bool {
+    is_synthetic(family, SLANT)
 }
 
-/// Does bold text in this installed family have to be thickened when drawn (no face of its own)?
-pub fn is_emboldened(family: &str, italic: bool) -> bool {
-    is_synthetic(&role_key(family, true, italic), BOLD)
+/// Does the resolved cell font family need imitated bold?
+pub(crate) fn is_emboldened(family: &egui::FontFamily) -> bool {
+    is_synthetic(family, BOLD)
 }
-
-/// Serializes tests that mutate the process-wide bound-family registry.
-#[cfg(test)]
-pub(crate) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
 mod tests {
@@ -463,18 +446,6 @@ mod tests {
         assert_eq!(role_key("Segoe UI", true, false), "fnt:Segoe UI:bn");
         assert_eq!(role_key("Segoe UI", false, true), "fnt:Segoe UI:ni");
         assert_eq!(role_key("Segoe UI", true, true), "fnt:Segoe UI:bi");
-    }
-
-    #[test]
-    fn nothing_is_bound_until_font_definitions_says_so() {
-        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        // A role key is only safe to name after font_definitions bound it.
-        let k = role_key("Some Installed Font", true, false);
-        assert!(!is_bound(&k));
-        set_bound([k.clone()]);
-        assert!(is_bound(&k));
-        set_bound([]);
-        assert!(!is_bound(&k));
     }
 
     #[test]
@@ -540,7 +511,6 @@ mod tests {
 
     #[test]
     fn styles_a_family_has_no_face_for_are_imitated() {
-        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("lantern-grid-fonts-synthetic-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
@@ -552,27 +522,27 @@ mod tests {
         };
         let mut fonts = egui::FontDefinitions::default();
         // Like Arial Black: one face, whatever its weight.
-        let mut bound = bind_faces(&mut fonts, "One Face", &[face("One Face", "one.ttf", 900.0, false)]);
+        let _ = bind_faces(&mut fonts, "One Face", &[face("One Face", "one.ttf", 900.0, false)]);
         let full = [
             face("Full", "full.ttf", 400.0, false),
             face("Full", "full-b.ttf", 700.0, false),
             face("Full", "full-i.ttf", 400.0, true),
             face("Full", "full-bi.ttf", 700.0, true),
         ];
-        bound.extend(bind_faces(&mut fonts, "Full", &full));
+        let _ = bind_faces(&mut fonts, "Full", &full);
         // Bold and italic faces whose files can't be read: the regular face draws them, imitated.
         let gone = |file: &str, weight: f32, italic: bool| Face { path: dir.join(file), ..face("Gone", "gone.ttf", weight, italic) };
         let broken = [face("Gone", "gone.ttf", 400.0, false), gone("missing-b.ttf", 700.0, false), gone("missing-i.ttf", 400.0, true)];
-        bound.extend(bind_faces(&mut fonts, "Gone", &broken));
-        set_bound(bound);
-        assert!(is_slanted("One Face", false) && is_slanted("One Face", true));
-        assert!(is_emboldened("One Face", false) && is_emboldened("One Face", true));
-        assert!(is_slanted("Gone", false) && is_emboldened("Gone", false), "the regular face stands in, imitated");
-        assert!(!is_slanted("Full", false) && !is_slanted("Full", true), "its own italic faces are drawn as they are");
-        assert!(!is_emboldened("Full", false) && !is_emboldened("Full", true), "its own bold faces are drawn as they are");
-        assert!(!is_slanted("Not Bound", false) && !is_emboldened("Not Bound", false));
-        set_bound([]);
-        assert!(!is_slanted("One Face", false) && !is_emboldened("One Face", false), "nothing is imitated once unbound");
+        let _ = bind_faces(&mut fonts, "Gone", &broken);
+        let slanted = |name, bold| is_slanted(&egui::FontFamily::Name(role_key(name, bold, true).into()));
+        let emboldened = |name, italic| is_emboldened(&egui::FontFamily::Name(role_key(name, true, italic).into()));
+        assert!(slanted("One Face", false) && slanted("One Face", true));
+        assert!(emboldened("One Face", false) && emboldened("One Face", true));
+        assert!(slanted("Gone", false) && emboldened("Gone", false), "the regular face stands in, imitated");
+        assert!(!slanted("Full", false) && !slanted("Full", true), "its own italic faces are drawn as they are");
+        assert!(!emboldened("Full", false) && !emboldened("Full", true), "its own bold faces are drawn as they are");
+        let fallback = egui::FontFamily::Name(crate::theme::CELL_BOLD_ITALIC.into());
+        assert!(!is_slanted(&fallback) && !is_emboldened(&fallback));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -12,7 +12,7 @@ use crate::{SheetApp, theme};
 /// Paints "Abc" in `style` centred in `r` (fill, outline and shadow as the sheet object has them).
 pub(crate) fn paint_sample(p: &Painter, r: Rect, style: &WordArtStyle, theme: &Theme) {
     let px = 24.0;
-    let family = theme::cell_family("", style.bold, style.italic);
+    let family = theme::cell_family(p.ctx(), "", style.bold, style.italic);
     let font = FontId::new(px, family);
     let c = r.center();
     let col = |c: lantern_grid_engine::model::Color| c.resolve(theme).map(theme::color32).unwrap_or(Color32::BLACK);

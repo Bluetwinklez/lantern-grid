@@ -91,7 +91,7 @@ fn mixed_script_wrapping_keeps_fixed_row_clips_alignment_and_editor_height() {
             let doc = app.session.active().unwrap();
             doc.wb.styles.get(doc.wb.active().unwrap().style_id(CellRef::new(0, 0))).font.clone()
         };
-        let id = FontId::new(font.size * 96.0 / 72.0 * zoom as f32 / 100.0, theme::cell_family(&font.name, font.bold, font.italic));
+        let id = FontId::new(font.size * 96.0 / 72.0 * zoom as f32 / 100.0, theme::cell_family(&ctx, &font.name, font.bold, font.italic));
         if !ctx.fonts_mut(|f| "中文字".chars().all(|c| f.has_glyph(&id, c))) {
             eprintln!("skipped CJK grid/editor layout: no CJK face");
             return;
@@ -156,7 +156,7 @@ fn same_row_cells_keep_their_baseline_with_baseline_aligned_fallbacks() {
                 let doc = session.active().unwrap();
                 doc.wb.styles.get(doc.wb.active().unwrap().style_id(CellRef::new(0, 0))).font.clone()
             };
-            let font_id = FontId::new(font.size * 96.0 / 72.0, theme::cell_family(&font.name, font.bold, font.italic));
+            let font_id = FontId::new(font.size * 96.0 / 72.0, theme::cell_family(&ctx, &font.name, font.bold, font.italic));
             if !ctx.fonts_mut(|fonts| fonts.has_glyph(&font_id, '中')) {
                 eprintln!("skipped same-row fallback baseline: no CJK face");
                 return;

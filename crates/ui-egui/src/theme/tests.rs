@@ -251,16 +251,54 @@ fn an_unloaded_preferred_arabic_file_does_not_block_the_system_face() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-fn with_installed_latin_font() -> std::io::Result<FontDefinitions> {
+fn with_installed_latin_font(system: bool) -> std::io::Result<FontDefinitions> {
+    static FIXTURE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = FIXTURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let dir = std::env::temp_dir().join(format!("lantern-grid-theme-latin-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
     let path = dir.join("Ubuntu-Light.ttf");
     std::fs::write(&path, epaint_default_fonts::UBUNTU_LIGHT)?;
     let face = crate::fonts::Face { family: "Ubuntu".into(), names: vec!["Ubuntu".into()], path, index: 0, weight: 300.0, italic: false };
-    let fonts = font_definitions_impl(Language::En, vec![("Ubuntu".into(), vec![face])], true);
+    let fonts = font_definitions_impl(Language::En, vec![("Ubuntu".into(), vec![face])], system);
     std::fs::remove_dir_all(&dir)?;
     Ok(fonts)
+}
+
+#[test]
+fn workbook_font_layout_uses_only_the_current_contexts_active_definitions() {
+    use egui::epaint::text::MissingGlyphPolicy;
+
+    let ctx = egui::Context::default();
+    let other = egui::Context::default();
+    ctx.set_missing_glyph_policy(MissingGlyphPolicy::Panic);
+    other.set_missing_glyph_policy(MissingGlyphPolicy::Panic);
+    let pinned = pinned_font_definitions();
+    ctx.set_fonts(pinned.clone());
+    other.set_fonts(pinned.clone());
+    let workbook_fonts = with_installed_latin_font(false).expect("bundled Latin face as a workbook font");
+    let role = FontFamily::Name(crate::fonts::role_key("Ubuntu", true, false).into());
+    let fallback = FontFamily::Name(CELL_BOLD.into());
+    let paint = |ui: &egui::Ui, expected: &FontFamily| {
+        let family = cell_family(ui.ctx(), "Ubuntu", true, false);
+        let galley = ui.painter().layout_no_wrap("Workbook text".into(), FontId::new(14.0, family), Color32::BLACK);
+        assert_eq!(&galley.job.sections[0].format.font_id.family, expected);
+    };
+
+    let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        paint(ui, &fallback);
+        // Fonts have been used in this pass, so these definitions take effect on the next one.
+        ui.ctx().set_fonts(workbook_fonts.clone());
+        paint(ui, &fallback);
+    });
+    let _ = ctx.run_ui(egui::RawInput::default(), |ui| paint(ui, &role));
+    let _ = other.run_ui(egui::RawInput::default(), |ui| paint(ui, &fallback));
+    let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        paint(ui, &role);
+        ui.ctx().set_fonts(pinned.clone());
+        paint(ui, &role);
+    });
+    let _ = ctx.run_ui(egui::RawInput::default(), |ui| paint(ui, &fallback));
 }
 
 fn installed_latin_chains(fonts: &FontDefinitions) -> Vec<(FontFamily, Option<&Vec<String>>)> {
@@ -285,8 +323,7 @@ fn chain_covers(fonts: &FontDefinitions, chain: &[String], ch: char) -> bool {
 #[test]
 /// A workbook font with no Arabic or Hangul still shows them through the system script faces.
 fn installed_latin_fonts_keep_system_script_fallbacks() {
-    let _g = crate::fonts::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let fonts = with_installed_latin_font().expect("Latin-only fixture");
+    let fonts = with_installed_latin_font(true).expect("Latin-only fixture");
     let loaded: Vec<&str> =
         fallback_faces(HanOrder::Chinese).into_iter().map(|(key, _)| key).filter(|key| fonts.font_data.contains_key(*key)).collect();
     for (family, chain) in installed_latin_chains(&fonts) {
@@ -308,8 +345,7 @@ fn the_lantern_arabic_face_reaches_every_chain() {
         assert!(!lantern_fonts_required(), "LANTERN_FONTS_REQUIRED=1 but no lantern-fonts face covers Arabic");
         return;
     }
-    let _g = crate::fonts::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut fonts = with_installed_latin_font().expect("Latin-only fixture");
+    let mut fonts = with_installed_latin_font(true).expect("Latin-only fixture");
     fonts.font_data.retain(|key, _| !key.starts_with("sys-"));
     for (family, chain) in installed_latin_chains(&fonts) {
         let chain = chain.expect("bound fixture family");

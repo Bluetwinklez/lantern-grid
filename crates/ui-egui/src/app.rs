@@ -132,11 +132,9 @@ impl SheetApp {
         let open: Vec<u64> = self.session.documents().iter().map(|d| d.uid).collect();
         floating_pictures::forget_closed(ctx, &open);
         self.chart_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).retain_docs(open.iter().copied());
-        self.apply_font_state(ctx);
         if let Some(answer) = self.desktop_theme.take_change() {
             self.desktop_dark = Some(answer);
         }
-        self.sync_theme_preference(ctx);
         // The geometry captures are bound to. Native frames recorded it from their fresh
         // `RawInput` in `raw_input_hook` (including hidden logic-only ticks); the epoch is
         // monotonic, so a resize back to the original values is still a new epoch and old pixels
@@ -168,6 +166,9 @@ impl SheetApp {
         if self.session.active().is_none() && !self.native_windows {
             self.session.new_workbook();
         }
+        // Include workbooks installed by completed opens in this pass's font discovery.
+        self.apply_font_state(ctx);
+        self.sync_theme_preference(ctx);
         self.follow_active_window();
     }
 

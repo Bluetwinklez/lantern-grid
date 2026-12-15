@@ -71,20 +71,27 @@ pub fn ui_bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(UI_BOLD.into()))
 }
 
-/// The font family to use for a cell font name and weight.
-///
-/// When the name is an installed font whose faces were bound by [`font_definitions`], that family
-/// is used; otherwise the name is bucketed to one of the built-in roles (mono/serif/cell). egui
-/// panics on a family that was never bound, so the installed branch is gated on
-/// [`crate::fonts::is_bound`] and never names a family egui hasn't been given.
-pub fn cell_family(name: &str, bold: bool, italic: bool) -> FontFamily {
-    let role = crate::fonts::role_key(name, bold, italic);
-    if crate::fonts::is_bound(&role) {
-        return FontFamily::Name(role.into());
+/// Resolves a workbook font against the definitions active in this Context. A pending font set
+/// or a font installed in another Context cannot supply a family for the current layout.
+/// Call after egui has begun its first pass.
+pub fn cell_family(ctx: &egui::Context, name: &str, bold: bool, italic: bool) -> FontFamily {
+    ctx.fonts(|f| active_cell_family(f.definitions(), name, bold, italic)).unwrap_or(FontFamily::Proportional)
+}
+
+fn active_cell_family(fonts: &FontDefinitions, name: &str, bold: bool, italic: bool) -> Option<FontFamily> {
+    let has_fonts = |family: &FontFamily| fonts.families.get(family).is_some_and(|chain| !chain.is_empty());
+    let role = FontFamily::Name(crate::fonts::role_key(name, bold, italic).into());
+    if has_fonts(&role) {
+        return Some(role);
     }
+    let fallback = FontFamily::Name(fallback_cell_role(name, bold, italic).into());
+    has_fonts(&fallback).then_some(fallback)
+}
+
+fn fallback_cell_role(name: &str, bold: bool, italic: bool) -> &'static str {
     let lower = name.to_ascii_lowercase();
     if lower.contains("courier") || lower.contains("mono") || lower.contains("consolas") {
-        return FontFamily::Name(MONO.into());
+        return MONO;
     }
     if lower.contains("times")
         || lower.contains("georgia")
@@ -92,38 +99,33 @@ pub fn cell_family(name: &str, bold: bool, italic: bool) -> FontFamily {
         || lower.contains("serif") && !lower.contains("sans")
         || lower.contains("garamond")
     {
-        return FontFamily::Name(SERIF.into());
+        return SERIF;
     }
-    FontFamily::Name(
-        match (bold, italic) {
-            (true, true) => CELL_BOLD_ITALIC,
-            (true, false) => CELL_BOLD,
-            (false, true) => CELL_ITALIC,
-            (false, false) => CELL,
-        }
-        .into(),
-    )
+    match (bold, italic) {
+        (true, true) => CELL_BOLD_ITALIC,
+        (true, false) => CELL_BOLD,
+        (false, true) => CELL_ITALIC,
+        (false, false) => CELL,
+    }
 }
 
 /// Width in points, at 100% zoom, of one line of cell text drawn as the grid draws it: in the
 /// face [`cell_family`] picks, which on a machine without the named font is a wider or narrower
-/// substitute (#1316). A family the active font set doesn't have yet (bound fonts apply from the
-/// next frame) falls back to the engine's estimate rather than letting egui panic on it.
+/// substitute (#1316). If the Context has neither the workbook face nor the built-in cell role,
+/// use the engine's estimate.
 ///
 /// `exact` lays the text out (a galley kept until the end of the frame); otherwise the glyph
 /// advances are summed without kerning, which is cheap and never narrower. This takes the
 /// Context lock (`fonts_mut`): never call it, or run a command, while an egui lock is held.
 pub fn cell_text_width(ctx: &egui::Context, text: &str, font: &lantern_grid_engine::model::Font, exact: bool) -> f32 {
-    let family = cell_family(&font.name, font.bold, font.italic);
-    let id = FontId::new(font.size * 96.0 / 72.0, family);
     ctx.fonts_mut(|f| {
-        f.families().contains(&id.family).then(|| {
-            if exact {
-                f.layout_no_wrap(text.to_owned(), id, Color32::PLACEHOLDER).size().x
-            } else {
-                // Half a point covers the galley's rounding of its width up to the pixel grid.
-                text.chars().map(|c| f.glyph_width(&id, c)).sum::<f32>() + 0.5
-            }
+        let family = active_cell_family(f.definitions(), &font.name, font.bold, font.italic)?;
+        let id = FontId::new(font.size * 96.0 / 72.0, family);
+        Some(if exact {
+            f.layout_no_wrap(text.to_owned(), id, Color32::PLACEHOLDER).size().x
+        } else {
+            // Half a point covers the galley's rounding of its width up to the pixel grid.
+            text.chars().map(|c| f.glyph_width(&id, c)).sum::<f32>() + 0.5
         })
     })
     .unwrap_or_else(|| lantern_grid_engine::cmd::format::approx_text_width(text, font.size, font.bold))
@@ -484,8 +486,7 @@ pub fn pinned_font_definitions() -> FontDefinitions {
 }
 
 /// [`font_definitions_for_language`] that also binds the workbook fonts in `used` that are
-/// installed, so cells set in them render with them; the rest fall back to the roles. The bound
-/// families are recorded in [`crate::fonts`] so [`cell_family`] only names a family egui has.
+/// installed, so cells set in them render with them once these definitions are active.
 pub fn font_definitions_with(language: crate::i18n::Language, used: &[String]) -> FontDefinitions {
     let installed = crate::fonts::installed_among(used).into_iter().map(|family| {
         let faces = crate::fonts::faces_of(&family);
@@ -494,7 +495,7 @@ pub fn font_definitions_with(language: crate::i18n::Language, used: &[String]) -
     font_definitions_impl(language, installed.collect(), true)
 }
 
-/// Builds the role font chains, script fallbacks, installed workbook fonts and optional lantern-font faces, drops unparseable data and records which families were bound.
+/// Builds the role font chains, script fallbacks, installed workbook fonts and optional lantern-font faces, then drops unparseable data.
 pub(super) fn font_definitions_impl(
     language: crate::i18n::Language,
     installed: Vec<(String, Vec<crate::fonts::Face>)>,
@@ -503,7 +504,6 @@ pub(super) fn font_definitions_impl(
     let mut fonts = FontDefinitions::default();
     let base_prop: Vec<String> = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let base_mono: Vec<String> = fonts.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
-    let mut bound: Vec<String> = Vec::new();
     // The non-Latin fallback faces have to sit at the end of each chain: a Latin font owns Latin,
     // and epaint picks the first face that has the glyph, so they only catch their own scripts.
     let fallback = if system {
@@ -517,7 +517,6 @@ pub(super) fn font_definitions_impl(
     for role in [UI, UI_BOLD, CELL, CELL_BOLD, CELL_ITALIC, CELL_BOLD_ITALIC, SERIF, MONO, MATH, MATH_ITALIC, MATH_BOLD] {
         let chain = build_role_chain(&mut fonts, role, &base_prop, &base_mono, &fallback, hack, system);
         fonts.families.insert(FontFamily::Name(role.into()), chain);
-        bound.push(role.to_string());
     }
     // Interface text (formula bar, name box, dialogs) falls back to the cell font before the
     // script faces: whatever a cell can draw, the formula bar can draw too, even where no script
@@ -535,7 +534,7 @@ pub(super) fn font_definitions_impl(
     // Installed workbook fonts, so a cell's chosen font actually renders in it. They are bound
     // after the proportional chain has the script faces, which their chains end with.
     for (family, faces) in installed {
-        bound.extend(crate::fonts::bind_faces(&mut fonts, &family, &faces));
+        let _ = crate::fonts::bind_faces(&mut fonts, &family, &faces);
     }
     // The optional lantern-fonts faces go at the very end of every family: a system or bundled face
     // that has the script keeps its glyph shapes, while the permitted OFL faces cover scripts and
@@ -544,9 +543,6 @@ pub(super) fn font_definitions_impl(
     // leads, and the barred Noto CJK collection never enters.
     append_lantern_faces(&mut fonts);
     drop_unparseable_fonts(&mut fonts);
-    // Only families egui still has data for count as bound (a dropped face can empty a chain).
-    bound.retain(|f| fonts.families.get(&FontFamily::Name(f.as_str().into())).is_some_and(|c| !c.is_empty()));
-    crate::fonts::set_bound(bound);
     fonts
 }
 
@@ -656,46 +652,25 @@ mod font_binding_tests {
         }
     }
 
-    /// The families [`font_definitions`] always binds, whatever is installed.
-    fn always_bound() -> Vec<String> {
-        [UI, UI_BOLD, CELL, CELL_BOLD, CELL_ITALIC, CELL_BOLD_ITALIC, SERIF, MONO].iter().map(|s| s.to_string()).collect()
-    }
-
     #[test]
     fn a_name_that_is_not_an_installed_font_gets_a_built_in_role() {
-        let _g = crate::fonts::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        // Nothing installed: every name buckets to a role that font_definitions bound.
-        crate::fonts::set_bound(always_bound());
+        let fonts = pinned_font_definitions();
         for name in ["", "Calibri", "Courier New", "Times New Roman", "Grossly Missing Font", "\u{1F600}"] {
             for (b, i) in [(false, false), (true, false), (false, true), (true, true)] {
-                let FontFamily::Name(fam) = cell_family(name, b, i) else { panic!("{name:?} should name a family") };
-                assert!(crate::fonts::is_bound(&fam), "{name:?} {b} {i} → unbound {fam:?}");
+                let fallback = FontFamily::Name(fallback_cell_role(name, b, i).into());
+                assert_eq!(active_cell_family(&fonts, name, b, i), Some(fallback), "{name:?} {b} {i}");
             }
         }
     }
 
     #[test]
-    fn a_bound_installed_font_is_used_by_name() {
-        let _g = crate::fonts::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let role = crate::fonts::role_key("Ubuntu", true, false);
-        crate::fonts::set_bound(always_bound().into_iter().chain([role.clone()]));
-        assert!(matches!(cell_family("Ubuntu", true, false), FontFamily::Name(f) if *f == *role));
-        // The same family in a style that wasn't bound falls back to a built-in role that is.
-        let FontFamily::Name(fallback) = cell_family("Ubuntu", false, true) else { panic!("should name a family") };
-        assert!(crate::fonts::is_bound(&fallback), "the fallback is a bound role");
-        crate::fonts::set_bound(always_bound());
-    }
-
-    #[test]
     fn arbitrary_names_never_yield_an_unbound_family() {
-        let _g = crate::fonts::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        // A workbook can hold any font name; none may name a family egui has no data for.
-        crate::fonts::set_bound(always_bound());
+        let fonts = pinned_font_definitions();
         for seed in 0..500u32 {
             let name: String =
                 (0..(seed % 40)).map(|k| char::from_u32(0x20 + (seed.wrapping_mul(31).wrapping_add(k) % 0x5F)).unwrap_or('x')).collect();
-            let FontFamily::Name(fam) = cell_family(&name, seed % 2 == 0, seed % 3 == 0) else { continue };
-            assert!(crate::fonts::is_bound(&fam), "{name:?} → unbound {fam:?}");
+            let family = active_cell_family(&fonts, &name, seed % 2 == 0, seed % 3 == 0).expect("built-in cell family");
+            assert!(fonts.families.get(&family).is_some_and(|chain| !chain.is_empty()), "{name:?} → unbound {family:?}");
         }
     }
 }

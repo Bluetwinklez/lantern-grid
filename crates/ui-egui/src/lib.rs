@@ -292,7 +292,7 @@ pub struct SheetApp {
     fonts_set: bool,
     /// Test harness set: rebuilds use the deterministic pinned font set instead of the host scan.
     prepared_fonts: bool,
-    /// Workbook fonts bound into the current font set; a change rebinds (installed fonts only).
+    /// Workbook font names last considered for binding. Active roles live in egui's definitions.
     fonts_bound: Vec<String>,
     /// The open workbooks' (uid, revision), folded, that `fonts_bound` was computed for, so the
     /// style tables are walked only when a workbook changes.

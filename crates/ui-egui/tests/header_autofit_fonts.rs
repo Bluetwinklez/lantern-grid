@@ -1,9 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Header AutoFit measured with the fonts the grid draws in (#1316).
 //!
-//! A separate test binary: these tests run the process-wide installed-font scan, whose faces bind
-//! from the next frame and would change text widths under the drag tests in `header_autofit.rs`
-//! running in parallel threads of the same process.
+//! This harness exercises the native installed-font scan and waits for the fonts to bind.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
 use lantern_grid_engine::Session;
@@ -84,7 +82,7 @@ fn header_double_click_fits_the_text_as_the_grid_draws_it() {
     let app = h.state();
     let sheet = app.session.active().unwrap().wb.active().unwrap();
     let font = &app.session.active().unwrap().wb.styles.get(sheet.style_id(lantern_grid_engine::core::CellRef::new(0, 0))).font;
-    let id = egui::FontId::new(font.size * 96.0 / 72.0, lantern_grid_ui_egui::theme::cell_family(&font.name, font.bold, font.italic));
+    let id = egui::FontId::new(font.size * 96.0 / 72.0, lantern_grid_ui_egui::theme::cell_family(&h.ctx, &font.name, font.bold, font.italic));
     let drawn = h.ctx.fonts_mut(|f| f.layout_no_wrap(text.to_string(), id, egui::Color32::BLACK)).size().x;
     let estimate = lantern_grid_engine::cmd::format::approx_text_width(text, font.size, font.bold);
     assert!(drawn > estimate + 6.0, "fixture: the drawn text ({drawn}) must be wider than the estimate ({estimate}) plus padding");

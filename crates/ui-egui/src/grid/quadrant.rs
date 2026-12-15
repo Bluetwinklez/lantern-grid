@@ -353,10 +353,10 @@ fn paint_cell(q: &QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<CfLo
     let rect = &text_rect;
     let st = &lk.style;
     let size = st.font.size * 96.0 / 72.0 * z;
-    let fam = theme::cell_family(&st.font.name, st.font.bold, st.font.italic);
+    let fam = theme::cell_family(p.ctx(), &st.font.name, st.font.bold, st.font.italic);
+    let slant = st.font.italic && crate::fonts::is_slanted(&fam);
+    let embolden = st.font.bold && crate::fonts::is_emboldened(&fam);
     let font = FontId::new(size, fam);
-    let slant = st.font.italic && crate::fonts::is_slanted(&st.font.name, st.font.bold);
-    let embolden = st.font.bold && crate::fonts::is_emboldened(&st.font.name, st.font.italic);
     // How far the second impression of imitated bold sits from the first, by the size painted.
     let ppp = p.ctx().pixels_per_point();
     let bold_dx = |size: f32| if embolden { (size / 36.0).max(1.0 / ppp) } else { 0.0 };
