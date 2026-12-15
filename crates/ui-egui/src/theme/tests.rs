@@ -285,20 +285,20 @@ fn workbook_font_layout_uses_only_the_current_contexts_active_definitions() {
         assert_eq!(&galley.job.sections[0].format.font_id.family, expected);
     };
 
-    let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+    ctx.run_ui(egui::RawInput::default(), |ui| {
         paint(ui, &fallback);
         // Fonts have been used in this pass, so these definitions take effect on the next one.
         ui.ctx().set_fonts(workbook_fonts.clone());
         paint(ui, &fallback);
-    });
-    let _ = ctx.run_ui(egui::RawInput::default(), |ui| paint(ui, &role));
-    let _ = other.run_ui(egui::RawInput::default(), |ui| paint(ui, &fallback));
-    let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+    }).textures_delta.clear();
+    ctx.run_ui(egui::RawInput::default(), |ui| paint(ui, &role)).textures_delta.clear();
+    other.run_ui(egui::RawInput::default(), |ui| paint(ui, &fallback)).textures_delta.clear();
+    ctx.run_ui(egui::RawInput::default(), |ui| {
         paint(ui, &role);
         ui.ctx().set_fonts(pinned.clone());
         paint(ui, &role);
-    });
-    let _ = ctx.run_ui(egui::RawInput::default(), |ui| paint(ui, &fallback));
+    }).textures_delta.clear();
+    ctx.run_ui(egui::RawInput::default(), |ui| paint(ui, &fallback)).textures_delta.clear();
 }
 
 fn installed_latin_chains(fonts: &FontDefinitions) -> Vec<(FontFamily, Option<&Vec<String>>)> {
