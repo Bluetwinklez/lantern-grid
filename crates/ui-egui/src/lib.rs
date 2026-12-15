@@ -258,12 +258,6 @@ pub struct SheetApp {
     /// The File tab's Backstage view, when open (UI-only; replaces the ribbon, grid and tabs).
     pub backstage: Option<backstage::Backstage>,
     pub message: Option<(String, String)>,
-    #[cfg(not(target_arch = "wasm32"))]
-    file_jobs: app::files::FileJobs,
-    #[cfg(not(target_arch = "wasm32"))]
-    calculation: Option<app::calculation::PendingCalculation>,
-    #[cfg(not(target_arch = "wasm32"))]
-    wake_background_logic: bool,
     pub toast: Option<(String, f64)>,
     /// Dismissible info bar under the ribbon (open-time notices).
     pub notice: Option<Notice>,
@@ -285,8 +279,6 @@ pub struct SheetApp {
     pub control_rx: Option<std::sync::mpsc::Receiver<ControlRequest>>,
     pub grid: grid::GridState,
     selection_stats: Option<tabs::CachedSelectionStats>,
-    #[cfg(not(target_arch = "wasm32"))]
-    selection_stats_job: Option<app::background::Background<tabs::CachedSelectionStats>>,
     pub perf: Perf,
     pub fonts_ready: bool,
     fonts_set: bool,

@@ -1,225 +1,18 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::{Json, Notice, NoticeKind, OpenWindow, SheetApp, clean_error, json};
 
-#[cfg(not(target_arch = "wasm32"))]
-use super::background::Background;
-#[cfg(not(target_arch = "wasm32"))]
-use lantern_grid_engine::{
-    Result as EngineResult,
-    cmd::file::{self, ExportJob, OpenJob, PreparedOpen, SaveJob, WrittenExport, WrittenSave},
-};
-
-#[cfg(not(target_arch = "wasm32"))]
-type OpenResult = (Json, EngineResult<PreparedOpen>);
-
-#[cfg(not(target_arch = "wasm32"))]
-enum WriteResult {
-    Save(WrittenSave),
-    Export(WrittenExport),
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-struct PendingWrite {
-    id: &'static str,
-    params: Json,
-    autosave: bool,
-    job: Background<EngineResult<WriteResult>>,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Default)]
-pub(crate) struct FileJobs {
-    queued_opens: std::collections::VecDeque<OpenJob>,
-    open: Option<Background<OpenResult>>,
-    write: Option<PendingWrite>,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl FileJobs {
-    pub(super) fn progress(&self) -> Option<&'static str> {
-        if let Some(write) = &self.write {
-            Some(if write.id.starts_with("file.export") { "Exporting workbook..." } else { "Saving workbook..." })
-        } else if self.open.is_some() {
-            Some("Opening workbook...")
-        } else {
-            None
-        }
-    }
-
-    pub(super) fn writing(&self) -> bool {
-        self.write.is_some()
-    }
-}
-
 impl SheetApp {
-    /// Whether a desktop file operation is queued or has a result waiting for the UI.
-    pub fn file_work_pending(&self) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.file_jobs.writing() || self.file_jobs.open.is_some() || !self.file_jobs.queued_opens.is_empty()
-        }
-        #[cfg(target_arch = "wasm32")]
-        false
-    }
-
     pub fn open_path(&mut self, path: &str) {
-        #[cfg(not(target_arch = "wasm32"))]
-        match OpenJob::path(path) {
-            Ok(job) => {
-                self.file_jobs.queued_opens.push_back(job);
-                self.wake_background_logic = true;
-            }
-            Err(e) => self.alert(e.to_string()),
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let params = json!({"path": path});
-            let result = self.run("file.open", params.clone());
-            self.finish_open_request(params, result);
-        }
-    }
-
-    fn finish_open_request(&mut self, mut params: Json, result: Result<Json, String>) {
-        let path = params.get("path").and_then(Json::as_str);
-        match result {
-            Ok(r) => self.after_open(path, &r),
-            Err(e) if e.contains(lantern_grid_engine::io::PASSWORD_REQUIRED) => self.open_dialog("openPassword", params),
+        match self.run("file.open", json!({"path": path})) {
+            Ok(r) => self.after_open(Some(path), &r),
+            // A password-protected workbook: ask for the password; the dialog opens it.
+            Err(e) if e.contains(lantern_grid_engine::io::PASSWORD_REQUIRED) => self.open_dialog("openPassword", json!({"path": path})),
             Err(e) if e.contains(lantern_grid_engine::io::MODIFY_PASSWORD_REQUIRED) => {
-                params["modify"] = json!(true);
-                self.open_dialog("openPassword", params);
+                self.open_dialog("openPassword", json!({"path": path, "modify": true}))
             }
-            Err(e) => self.alert(e),
+            Err(e) => self.message = Some(("Lantern Grid".into(), clean_error(&e))),
         }
         self.after_engine();
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn poll_file_jobs(&mut self, ctx: &egui::Context) {
-        if let Some(outcome) = self.file_jobs.open.as_ref().and_then(|job| job.poll(ctx)) {
-            self.file_jobs.open = None;
-            match outcome {
-                Ok((params, prepared)) => {
-                    // Opening adds a new document. Recheck drafts and duplicate paths against the
-                    // live session before installing it or replacing an untouched blank workbook.
-                    if self.settle_drafts().is_ok() {
-                        let window = self.session.active_window();
-                        let result = file::finish_open(&mut self.session, params.clone(), prepared).map_err(|e| e.to_string());
-                        if self.session.active_window() != window {
-                            self.backstage = None;
-                        }
-                        self.follow_active_window();
-                        self.finish_open_request(params, result);
-                    }
-                }
-                Err(e) => self.alert(e.into()),
-            }
-        }
-        if self.file_jobs.open.is_none()
-            && !self.dialog.as_ref().is_some_and(|d| d.name() == "openPassword")
-            && self.window_with_dialog("openPassword").is_none()
-            && let Some(open) = self.file_jobs.queued_opens.pop_front()
-        {
-            if let Err(e) = self.settle_drafts() {
-                self.alert(e);
-            } else if let Some(result) = file::open_existing(&mut self.session, open.params()) {
-                if result.is_ok() {
-                    self.backstage = None;
-                    self.follow_active_window();
-                }
-                self.finish_open_request(open.params().clone(), result.map_err(|e| e.to_string()));
-            } else {
-                match Background::start("workbook-open", move || open.prepare()) {
-                    Ok(job) => self.file_jobs.open = Some(job),
-                    Err(e) => self.alert(e.to_string()),
-                }
-            }
-            ctx.request_repaint();
-        }
-        if let Some(outcome) = self.file_jobs.write.as_ref().and_then(|pending| pending.job.poll(ctx)) {
-            let Some(pending) = self.file_jobs.write.take() else { return };
-            match outcome {
-                Ok(Ok(result)) => {
-                    match result {
-                        WriteResult::Save(written) => written.finish(&mut self.session, pending.id, pending.params),
-                        WriteResult::Export(written) => written.finish(&mut self.session),
-                    }
-                    // AutoSave previously left engine requests for the next regular command.
-                    if !pending.autosave {
-                        self.after_engine();
-                    }
-                }
-                Ok(Err(e)) if !pending.autosave => self.alert(e.to_string()),
-                Err(e) if !pending.autosave => self.alert(e.into()),
-                _ => {}
-            }
-        }
-    }
-
-    pub(crate) fn run_file_action(&mut self, id: &str, params: Json) -> Result<(), String> {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let disk_save = match id {
-                "file.save" => Some("file.save"),
-                "file.saveAs" => Some("file.saveAs"),
-                _ => None,
-            };
-            if let Some(save) = disk_save
-                && self.queue_disk_save(save, &params, false)?
-            {
-                return Ok(());
-            }
-            let disk_export = match id {
-                "file.exportCsv" => Some("file.exportCsv"),
-                "file.exportHtml" => Some("file.exportHtml"),
-                "file.exportPdf" => Some("file.exportPdf"),
-                _ => None,
-            };
-            if let Some(export) = disk_export
-                && params.get("path").and_then(Json::as_str).is_some_and(|p| !p.is_empty())
-                && self.session.macro_debug.is_none()
-                && self.session.recorder.is_none()
-            {
-                if self.file_jobs.writing() {
-                    return Err("A file write is already in progress. Try again when it finishes.".into());
-                }
-                self.settle_drafts()?;
-                let job = ExportJob::new(&self.session, export, params).map_err(|e| e.to_string())?;
-                let job = Background::start("workbook-export", move || job.write().map(WriteResult::Export)).map_err(|e| e.to_string())?;
-                self.file_jobs.write = Some(PendingWrite { id: export, params: Json::Null, autosave: false, job });
-                self.wake_background_logic = true;
-                return Ok(());
-            }
-        }
-        self.run(id, params).map(|_| ())
-    }
-
-    /// Starts a desktop save when it has a disk target. Dialogs and command callers that need an
-    /// immediate result keep using the synchronous command route.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn queue_disk_save(&mut self, id: &'static str, params: &Json, autosave: bool) -> Result<bool, String> {
-        if !autosave {
-            self.settle_drafts()?;
-        }
-        let Some(d) = self.session.active() else { return Ok(false) };
-        let explicit_path = params.get("path").and_then(Json::as_str);
-        let default_path = if id == "file.save" { d.path.as_deref() } else { None };
-        let Some(path) = explicit_path.or(default_path) else { return Ok(false) };
-        if file::is_pdf(path) || self.session.macro_debug.is_some() || self.session.recorder.is_some() {
-            return Ok(false);
-        }
-        if self.file_jobs.writing() {
-            return Err("A file write is already in progress. Try again when it finishes.".into());
-        }
-        if self.calculation.is_some() {
-            return Err("A calculation is already in progress.".into());
-        }
-        let path = path.to_string();
-        self.store_view_state();
-        let job = SaveJob::new(self.session.doc().map_err(|e| e.to_string())?, path).map_err(|e| e.to_string())?;
-        let job = Background::start("workbook-save", move || job.write().map(WriteResult::Save)).map_err(|e| e.to_string())?;
-        self.file_jobs.write = Some(PendingWrite { id, params: params.clone(), autosave, job });
-        self.wake_background_logic = true;
-        Ok(true)
     }
 
     /// What follows a successful `file.open`: the workbook shows (not the Backstage), the Recent
@@ -324,25 +117,10 @@ impl SheetApp {
         let now = crate::monotonic_ms();
         let autosave_due =
             self.ui.autosave && self.editor.is_none() && self.text_box_editor.is_none() && now - self.grid.last_autosave > 2000.0 && dirty_xlsx;
-        #[cfg(not(target_arch = "wasm32"))]
-        let autosave_due = autosave_due && !self.file_jobs.writing() && self.calculation.is_none();
         if autosave_due {
             self.grid.last_autosave = now;
-            #[cfg(not(target_arch = "wasm32"))]
-            match self.queue_disk_save("file.save", &json!({}), true) {
-                Ok(true) => ctx.request_repaint(),
-                // A debug session keeps the regular command's lock and error.
-                Ok(false) => {
-                    self.store_view_state();
-                    let _ = self.session.run("file.save", json!({}));
-                }
-                Err(_) => ctx.request_repaint_after(std::time::Duration::from_secs(2)),
-            }
-            #[cfg(target_arch = "wasm32")]
-            {
-                self.store_view_state();
-                let _ = self.session.run("file.save", json!({}));
-            }
+            self.store_view_state();
+            let _ = self.session.run("file.save", json!({}));
         } else if self.ui.autosave && dirty_xlsx {
             // Keep checking even when no input arrives while the window is hidden.
             ctx.request_repaint_after(std::time::Duration::from_secs(2));

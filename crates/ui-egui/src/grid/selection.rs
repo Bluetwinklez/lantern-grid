@@ -54,7 +54,7 @@ fn rect_around(area: Rect, hole: Rect) -> impl Iterator<Item = Rect> {
 /// True when `r` covers at least one cell of the pane that shows `rows` x `cols` (inclusive).
 /// The panes of a frozen sheet share one coordinate system, so a range that lives only in the
 /// scrolling pane would otherwise be drawn over the frozen pane as well.
-pub(super) fn range_in_pane(r: RangeRef, rows: (u32, u32), cols: (u32, u32)) -> bool {
+fn range_in_pane(r: RangeRef, rows: (u32, u32), cols: (u32, u32)) -> bool {
     r.start.row <= rows.1 && r.end.row >= rows.0 && r.start.col <= cols.1 && r.end.col >= cols.0
 }
 

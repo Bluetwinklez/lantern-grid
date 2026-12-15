@@ -50,14 +50,3 @@ pub fn frames(h: &mut Harness, n: usize) {
         h.step();
     }
 }
-
-/// Drives logic until file work has completed, with a bounded wait for the native worker.
-pub fn wait_for_file_work(h: &mut Harness) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while h.state().file_work_pending() {
-        assert!(std::time::Instant::now() < deadline, "file work did not complete");
-        h.run_steps(1);
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-    h.run_steps(2);
-}

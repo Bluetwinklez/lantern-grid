@@ -18,12 +18,6 @@ impl SheetApp {
     }
 
     pub(super) fn run_command(&mut self, id: &str, params: Json) -> Result<Json, String> {
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.file_jobs.writing()
-            && matches!(id, "file.save" | "file.saveAs" | "file.exportCsv" | "file.exportHtml" | "file.exportPdf" | "file.close" | "window.close")
-        {
-            return Err("A file write is already in progress. Try again when it finishes.".into());
-        }
         let switches_window = id.starts_with("window.")
             || matches!(id, "view.newWindow" | "view.hideWindow" | "view.unhideWindow")
             || (id == "view.switchWindows" && ["window", "doc"].iter().any(|k| params.get(*k).is_some_and(|d| !d.is_null())));
@@ -67,9 +61,6 @@ impl SheetApp {
         let before = self.session.active_window();
         let zoom_from = matches!(id, "view.zoom" | "view.zoom100" | "view.zoomToSelection").then(|| crate::grid::Trace::key(self));
         let r = self.session.run(id, params);
-        if matches!(id, "edit.copy" | "edit.cut") && r.is_ok() {
-            self.grid.copy_outline_started = None;
-        }
         if let Some(from) = zoom_from {
             crate::grid::Trace::keep_through_zoom(self, from);
         }
@@ -163,13 +154,7 @@ impl SheetApp {
             self.open_switch_windows = true;
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        match self.queue_calculation(id, &params) {
-            Ok(true) => return,
-            Ok(false) => {}
-            Err(e) => return self.alert(e),
-        }
-        match self.run_file_action(id, params) {
+        match self.run(id, params) {
             // A refused cell draft already shows its own message (with the rule's title).
             Err(e) if self.message.as_ref().is_some_and(|(_, m)| *m == e) => {}
             Err(e) => self.alert(e),
@@ -474,7 +459,22 @@ impl SheetApp {
                     self.open_path(&path);
                 }
             }
-            "saveAs" => self.choose_save_as(false),
+            "saveAs" => {
+                let suggested = self.session.active().map(|d| d.display_title()).unwrap_or_else(|| "Book1".into());
+                if let Some(pick) = &self.services.pick_save {
+                    if let Some(path) = pick(&suggested) {
+                        let path = if std::path::Path::new(&path).extension().is_none() { format!("{path}.xlsx") } else { path };
+                        self.run_or_alert("file.save", json!({"path": path}));
+                    }
+                } else if self.services.download.is_some()
+                    && let Ok(r) = self.run("file.saveBytes", json!({"format": "xlsx"}))
+                    && let Some(dl) = &self.services.download
+                    && let Some(b) = r.get("base64").and_then(Json::as_str).and_then(lantern_grid_engine::io::base64_decode)
+                {
+                    let name = r.get("name").and_then(Json::as_str).unwrap_or("Book.xlsx").to_string();
+                    dl(&name, &b);
+                }
+            }
             // File › Options (`file.options`) and the File tab itself open the Backstage view.
             "options" => self.open_backstage(backstage::Page::Options),
             "backstage" => {
@@ -499,30 +499,6 @@ impl SheetApp {
                 }
                 self.dialog = dialogs::Dialog::open(self, other, params);
             }
-        }
-    }
-
-    pub(super) fn choose_save_as(&mut self, synchronous: bool) {
-        let suggested = self.session.active().map(|d| d.display_title()).unwrap_or_else(|| "Book1".into());
-        if let Some(pick) = &self.services.pick_save {
-            if let Some(path) = pick(&suggested) {
-                let path = if std::path::Path::new(&path).extension().is_none() { format!("{path}.xlsx") } else { path };
-                let params = json!({"path": path});
-                if synchronous {
-                    if let Err(e) = self.run("file.save", params) {
-                        self.alert(e);
-                    }
-                } else {
-                    self.run_or_alert("file.save", params);
-                }
-            }
-        } else if self.services.download.is_some()
-            && let Ok(r) = self.run("file.saveBytes", json!({"format": "xlsx"}))
-            && let Some(dl) = &self.services.download
-            && let Some(b) = r.get("base64").and_then(Json::as_str).and_then(lantern_grid_engine::io::base64_decode)
-        {
-            let name = r.get("name").and_then(Json::as_str).unwrap_or("Book.xlsx").to_string();
-            dl(&name, &b);
         }
     }
 

@@ -33,7 +33,9 @@ impl SheetApp {
             }
             other => *other = json!({"path": path}),
         }
-        self.run_or_alert("file.exportPdf", params);
+        if let Err(e) = self.run("file.exportPdf", params) {
+            self.alert(e);
+        }
     }
 
     /// Builds the selected sheets' print-ready PDF and hands it to the desktop worker or the

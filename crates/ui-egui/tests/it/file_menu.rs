@@ -212,7 +212,7 @@ fn the_title_bar_save_button_saves_the_cell_being_typed() {
         });
         h.run_steps(1);
     }
-    crate::support::wait_for_file_work(&mut h);
+    h.run_steps(2);
     assert!(h.state().editor.is_none(), "Save commits the cell draft");
     let (wb, _) = lantern_grid_engine::io::open_bytes("Book.xlsx", &std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(wb.active().unwrap().value(CellRef::new(0, 0)), Value::Number(123.0), "the saved file has the typed value");
@@ -320,7 +320,6 @@ fn save_as_offers_pdf_and_leaves_the_workbook_file_alone() {
     h.run_steps(2);
     click(&mut h, "Browse…");
     assert!(asked.lock().unwrap().first().is_some_and(|s| s.ends_with(".pdf")), "the picker is offered a .pdf name");
-    crate::support::wait_for_file_work(&mut h);
     assert!(std::fs::read(dir.join("Report.pdf")).unwrap().starts_with(b"%PDF-"));
     let d = h.state().session.active().unwrap();
     assert!(d.path.is_none() && d.is_dirty(), "a PDF is a copy, not the workbook's file");
@@ -529,7 +528,6 @@ fn the_palette_export_as_pdf_asks_where_to_save() {
     h.state_mut().run("cell.set", serde_json::json!({"cell": "A1", "input": "42"})).unwrap();
     // The palette and menus go through run_or_alert.
     h.state_mut().run_or_alert("file.exportPdf", serde_json::json!({}));
-    crate::support::wait_for_file_work(&mut h);
     assert!(asked.lock().unwrap().first().is_some_and(|s| s.ends_with(".pdf")), "the picker is offered a .pdf name");
     assert!(std::fs::read(dir.join("Report.pdf")).unwrap().starts_with(b"%PDF-"), "the PDF is written, whatever extension the picker returned");
     assert!(h.state().message.is_none());
@@ -537,13 +535,11 @@ fn the_palette_export_as_pdf_asks_where_to_save() {
     assert!(d.path.is_none(), "a PDF is a copy, not the workbook's file");
     // Other params survive the round trip through the picker.
     h.state_mut().run_or_alert("file.exportPdf", serde_json::json!({"range": "nope"}));
-    crate::support::wait_for_file_work(&mut h);
     assert!(h.state().message.is_some(), "a bad range is reported, not swallowed");
     // A path in the params skips the picker.
     let before = asked.lock().unwrap().len();
     let named = dir.join("Named.pdf");
     h.state_mut().run_or_alert("file.exportPdf", serde_json::json!({"path": named.to_string_lossy()}));
-    crate::support::wait_for_file_work(&mut h);
     assert_eq!(asked.lock().unwrap().len(), before);
     assert!(named.exists());
     let _ = std::fs::remove_dir_all(&dir);
@@ -692,7 +688,6 @@ fn save_a_copy_with_a_bare_name_asks_where_to_save_it() {
         h.run_steps(2);
         h.get_by_label("   OK   ").click();
         h.run_steps(3);
-        crate::support::wait_for_file_work(h);
     };
     let name = format!("lantern-grid-save-copy-{}", std::process::id());
     save_copy(&mut h, &name);

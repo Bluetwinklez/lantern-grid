@@ -717,17 +717,6 @@ impl Session {
     /// unless an undo group is open on the document (the group then makes the step).
     /// Panics inside commands are caught and reported; the workbook is restored.
     pub fn execute(&mut self, id: &str, params: Json) -> Result<Json> {
-        self.execute_with(id, params, |s, params, spec| (spec.run)(s, params))
-    }
-
-    // File workers prepare a result outside the session. The mutation still passes through the
-    // command machinery for enablement, journaling and recording.
-    fn execute_with(
-        &mut self,
-        id: &str,
-        params: Json,
-        run: impl FnOnce(&mut Self, &Json, &CommandSpec) -> Result<Json>,
-    ) -> Result<Json> {
         let spec = find_command(id).ok_or_else(|| EngineError::UnknownCommand(id.to_string()))?;
         if let Err(why) = (spec.enabled)(self) {
             return Err(EngineError::Disabled(id.to_string(), why));
@@ -782,7 +771,7 @@ impl Session {
         let marked = doc_uid.zip(start).map(|(uid, (_, len))| (uid, len));
         self.marks.extend(marked);
         self.depth = self.depth.saturating_add(1);
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(self, &params, spec)));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (spec.run)(self, &params)));
         self.depth = self.depth.saturating_sub(1);
         if marked.is_some() {
             self.marks.pop();

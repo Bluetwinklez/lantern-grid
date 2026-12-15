@@ -172,7 +172,6 @@ pub(crate) fn paint_pages(input: PagePaintInput<'_>, cf: &mut CfCache) -> Vec<gr
             sheet: sh,
             rows,
             cols,
-            merge_index: &app.grid.merges,
             cf,
             tokens: t,
             active_row,

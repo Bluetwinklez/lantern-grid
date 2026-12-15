@@ -34,7 +34,6 @@ mod geo;
 mod interact;
 mod keyboard;
 mod menus;
-mod merges;
 mod quadrant;
 mod selection;
 mod show;
@@ -300,8 +299,6 @@ pub struct ListPickerItems {
 
 #[derive(Default)]
 pub struct GridState {
-    pub(crate) merges: merges::MergeIndex,
-    pub(crate) sheet_tabs: crate::tabs::SheetTabsCache,
     /// The active sheet's line positions and outlines, kept with a weak reference to the sheet
     /// they were built from: while it still upgrades to the very sheet shown, the sheet hasn't
     /// changed (every change goes through `Arc::make_mut`, which moves or copies a sheet that
@@ -348,7 +345,6 @@ pub struct GridState {
     /// The right-clicked chart, picture, shape or slicer: where to open its menu, its kind and id.
     pub object_menu: Option<(Pos2, &'static str, u32)>,
     pub marching_phase: f32,
-    pub(crate) copy_outline_started: Option<((u64, usize, RangeRef), f64)>,
     /// The selection outline on its way to a new selection.
     pub glide: crate::selection_glide::SelectionGlide,
     pub last_click: Option<(CellRef, f64)>,

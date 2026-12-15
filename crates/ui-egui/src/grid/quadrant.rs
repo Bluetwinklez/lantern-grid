@@ -5,7 +5,6 @@ use super::cell_paint::{
     paint_cell_galley, paint_cf_icon, painted_halign, rotated_text_pos, shrink_font, wrapped_cell_text_y,
 };
 use super::geo::Geo;
-use super::merges::{MergeIndex, VisibleMerges};
 use super::tables::{filter_button_rect, paint_filter_button};
 use super::{
     CellRef, CfCache, CfLook, Color32, FontId, HAlign, MAX_COLS, Painter, Pos2, RangeRef, Rect, Sheet, Stroke, StrokeKind, Tokens, Underline, VAlign,
@@ -103,7 +102,6 @@ pub(crate) struct QuadrantPaint<'a> {
     pub(crate) sheet: &'a Sheet,
     pub(crate) rows: (u32, u32),
     pub(crate) cols: (u32, u32),
-    pub(crate) merge_index: &'a MergeIndex,
     pub(crate) cf: &'a mut CfCache,
     pub(crate) tokens: &'a Tokens,
     /// The row to tint, when "Highlight the active cell's row" is on.
@@ -119,7 +117,7 @@ pub(crate) fn paint_quadrant(mut quadrant: QuadrantPaint<'_>) {
     let (r0, r1) = quadrant.rows;
     let (c0, c1) = quadrant.cols;
     let range = RangeRef::new(CellRef::new(r0, c0), CellRef::new(r1, c1));
-    let merges = VisibleMerges::new(quadrant.merge_index, overflow_margin(range));
+    let merges = visible_merges(&quadrant, range);
     paint_gridlines(&quadrant);
     let cells = visible_cells(&quadrant);
     let looks = paint_backgrounds(&mut quadrant, &cells, &merges);
@@ -132,10 +130,11 @@ pub(crate) fn paint_quadrant(mut quadrant: QuadrantPaint<'_>) {
     paint_filter_buttons(&quadrant, range);
 }
 
-fn overflow_margin(range: RangeRef) -> RangeRef {
+fn visible_merges(q: &QuadrantPaint<'_>, range: RangeRef) -> Vec<RangeRef> {
     let (r0, r1) = (range.start.row, range.end.row);
     let (c0, c1) = (range.start.col, range.end.col);
-    RangeRef::new(CellRef::new(r0, c0.saturating_sub(20)), CellRef::new(r1, c1.saturating_add(20).min(MAX_COLS - 1)))
+    let near = RangeRef::new(CellRef::new(r0, c0.saturating_sub(20)), CellRef::new(r1, c1.saturating_add(20).min(MAX_COLS - 1)));
+    q.sheet.merges.iter().filter(|m| m.intersects(&near)).copied().collect()
 }
 
 fn paint_gridlines(q: &QuadrantPaint<'_>) {
@@ -178,7 +177,7 @@ fn visible_cells(q: &QuadrantPaint<'_>) -> Vec<CellRef> {
     cells
 }
 
-fn paint_backgrounds(q: &mut QuadrantPaint<'_>, cells: &[CellRef], merges: &VisibleMerges<'_>) -> Vec<(CellRef, Rect, Look, Option<CfLook>)> {
+fn paint_backgrounds(q: &mut QuadrantPaint<'_>, cells: &[CellRef], merges: &[RangeRef]) -> Vec<(CellRef, Rect, Look, Option<CfLook>)> {
     let p = q.painter;
     let geo = q.geo;
     let wb = q.workbook;
@@ -187,12 +186,11 @@ fn paint_backgrounds(q: &mut QuadrantPaint<'_>, cells: &[CellRef], merges: &Visi
     let cf = &mut *q.cf;
     let (r0, _) = q.rows;
     let c0 = q.cols.0;
-    let in_merge = |c: CellRef| merges.at(c);
+    let in_merge = |c: CellRef| merges.iter().find(|m| m.contains(c)).copied();
     // Backgrounds.
     let mut looks: Vec<(CellRef, Rect, Look, Option<CfLook>)> = Vec::with_capacity(cells.len().min(20_000));
     for &c in cells {
-        let merge = in_merge(c);
-        let (rect, anchor) = match merge {
+        let (rect, anchor) = match in_merge(c) {
             Some(m) if m.start != c && !(c.row == r0.max(m.start.row) && c.col == c0.max(m.start.col)) => continue,
             Some(m) => (geo.range_rect(sh, m), m.start),
             None => (geo.cell_rect(sh, c), c),
@@ -200,7 +198,7 @@ fn paint_backgrounds(q: &mut QuadrantPaint<'_>, cells: &[CellRef], merges: &Visi
         let (lk, cfl) = look(wb, si, sh, anchor, cf);
         if let Some(f) = lk.fill {
             p.rect_filled(rect.expand(0.0), 0.0, f);
-        } else if merge.is_some() {
+        } else if in_merge(c).is_some() {
             p.rect_filled(rect.shrink(0.5), 0.0, Color32::WHITE);
         }
         looks.push((anchor, rect, lk, cfl));
@@ -208,7 +206,7 @@ fn paint_backgrounds(q: &mut QuadrantPaint<'_>, cells: &[CellRef], merges: &Visi
     looks
 }
 
-fn outside_text_cells(q: &mut QuadrantPaint<'_>, merges: &VisibleMerges<'_>) -> Vec<(CellRef, Rect, Look, Option<CfLook>)> {
+fn outside_text_cells(q: &mut QuadrantPaint<'_>, merges: &[RangeRef]) -> Vec<(CellRef, Rect, Look, Option<CfLook>)> {
     let geo = q.geo;
     let wb = q.workbook;
     let si = q.sheet_index;
@@ -216,7 +214,7 @@ fn outside_text_cells(q: &mut QuadrantPaint<'_>, merges: &VisibleMerges<'_>) -> 
     let cf = &mut *q.cf;
     let (r0, r1) = q.rows;
     let (c0, c1) = q.cols;
-    let in_merge = |c: CellRef| merges.at(c);
+    let in_merge = |c: CellRef| merges.iter().find(|m| m.contains(c)).copied();
     let empty_ok = |c: CellRef| sh.value_ref(c).is_none_or(Value::is_empty) && in_merge(c).is_none();
     // Text cells just outside the quadrant whose text may overflow into it: the nearest non-empty
     // cell left of `c0` and right of `c1` in each row (within the same frozen / scrolled pane).
@@ -238,7 +236,7 @@ fn paint_cells(
     q: &mut QuadrantPaint<'_>,
     looks: &[(CellRef, Rect, Look, Option<CfLook>)],
     outside: &[(CellRef, Rect, Look, Option<CfLook>)],
-    merges: &VisibleMerges<'_>,
+    merges: &[RangeRef],
 ) {
     for cell in looks.iter().chain(outside) {
         paint_cell(q, cell, merges);
@@ -317,7 +315,7 @@ fn should_expand_text(filter_space: f32, overflows: bool, across_end: u32, col: 
 ///
 /// Handles text layout, wrapping, alignment, overflow into neighbouring cells,
 /// and clipping, while preserving cell decoration and merged-cell constraints.
-fn paint_cell(q: &QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<CfLook>), merges: &VisibleMerges<'_>) {
+fn paint_cell(q: &QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<CfLook>), merges: &[RangeRef]) {
     let (cell, rect, lk, cfl) = painted;
     let c = *cell;
     let p = q.painter;
@@ -328,7 +326,7 @@ fn paint_cell(q: &QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<CfLo
     let t = q.tokens;
     let z = geo.z;
     let (c0, c1) = q.cols;
-    let in_merge = |cell| merges.at(cell);
+    let in_merge = |cell| merges.iter().find(|m| m.contains(cell)).copied();
     // Text overflows only into empty cells of its own pane: the frozen and scrolled columns move
     // apart when scrolling (#2544).
     let empty_ok = |cell: CellRef| geo.same_col_pane(cell.col, c.col) && sh.value_ref(cell).is_none_or(Value::is_empty) && in_merge(cell).is_none();
@@ -573,7 +571,7 @@ fn paint_text_decorations(p: &Painter, decoration: TextDecoration) {
     }
 }
 
-fn paint_borders(q: &mut QuadrantPaint<'_>, looks: &[(CellRef, Rect, Look, Option<CfLook>)], merges: &VisibleMerges<'_>) {
+fn paint_borders(q: &mut QuadrantPaint<'_>, looks: &[(CellRef, Rect, Look, Option<CfLook>)], merges: &[RangeRef]) {
     let p = q.painter;
     let geo = q.geo;
     let wb = q.workbook;
@@ -587,12 +585,12 @@ fn paint_borders(q: &mut QuadrantPaint<'_>, looks: &[(CellRef, Rect, Look, Optio
     // Borders (over fills and text).
     for (c, rect, lk, _) in looks {
         let b = &lk.style.borders;
-        let merge = merges.anchored_at(*c);
+        let merge = merges.iter().find(|m| m.start == *c);
         let edges = match merge {
             // A merged area's outline lives on the cells along each of its edges (Excel writes the
             // right edge on the last column's cells and the bottom edge on the last row's), so each
             // edge is drawn cell by cell from the cell it belongs to.
-            Some(m) => merged_edges(wb, si, sh, geo, MergedArea { m, rect: *rect, rows: (r0, r1), cols: (c0, c1) }, cf),
+            Some(m) => merged_edges(wb, si, sh, geo, MergedArea { m: *m, rect: *rect, rows: (r0, r1), cols: (c0, c1) }, cf),
             None => vec![
                 (b.top, [rect.left_top(), rect.right_top()]),
                 (b.bottom, [rect.left_bottom(), rect.right_bottom()]),

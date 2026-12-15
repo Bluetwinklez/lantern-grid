@@ -9,10 +9,6 @@ impl SheetApp {
     /// ([`crate::doc_windows`]) unless the app is quitting. Otherwise unsaved changes hold it while they are asked
     /// about.
     pub fn close_decision(&mut self, ctx: &egui::Context) -> CloseDecision {
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.file_jobs.writing() {
-            return CloseDecision::Hold;
-        }
         if self.printing.busy() {
             return CloseDecision::Hold;
         }
@@ -79,15 +75,10 @@ impl SheetApp {
             }
             SaveAnswer::Save => {
                 // File operations include the cell still being edited, as File › Save does.
-                if self.settle_drafts().is_err() {
+                if !self.commit_edit(0, 0, false, false) {
                     return false;
                 }
-                // Closing depends on the result in this pass.
-                if self.session.active().is_some_and(|x| x.path.is_none()) {
-                    self.choose_save_as(true);
-                } else if let Err(e) = self.run("file.save", json!({})) {
-                    self.alert(e);
-                }
+                self.run_or_alert("file.save", json!({}));
                 if self.session.active().is_some_and(|x| !x.is_dirty()) {
                     self.run_or_alert("file.close", json!({"force": true, "document": true}));
                     if quitting {
@@ -104,11 +95,6 @@ impl SheetApp {
     /// window; Cancel on any of them stops the quit. A draft its
     /// workbook refuses stops the quit too, with its window in front and the reason shown.
     pub fn request_quit(&mut self, ctx: &egui::Context) {
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.file_jobs.writing() {
-            self.alert("A file write is already in progress. Try again when it finishes.".into());
-            return;
-        }
         while let Some(window) = self.parked_window_with_draft() {
             self.enter_window(window);
             if self.settle_drafts().is_err() {
