@@ -793,7 +793,7 @@ mod tests {
     #[test]
     fn selection_stats_key_rejects_new_range_and_changed_sheet() {
         let mut sheet = Arc::new(Sheet::new("Sheet1"));
-        let ranges = [RangeRef::cell(lantern_grid_engine::core::CellRef::new(0, 0))];
+        let ranges = [lantern_grid_engine::core::RangeRef::cell(lantern_grid_engine::core::CellRef::new(0, 0))];
         let key = super::SelectionStatsKey { document: 1, sheet: Arc::downgrade(&sheet), ranges: ranges.to_vec() };
         assert!(key.matches(1, &sheet, &ranges));
         assert!(!key.matches(2, &sheet, &ranges));
