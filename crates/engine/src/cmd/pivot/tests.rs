@@ -888,7 +888,7 @@ fn point_formula_reads_the_clicked_item_or_total_from_another_sheet() {
     let source = wb.sheet_index("Sheet1").unwrap();
     let pointed = |cell: &str| crate::calc::pivot_data_expression(wb, report, CellRef::parse(cell).unwrap(), source);
     assert!(pointed("A3").is_none());
-    let formulas: Vec<_> = ["B4", "E8"]
+    let formulas: Vec<_> = ["B5", "E8"]
         .into_iter()
         .map(|cell| {
             let picked = CellRef::parse(cell).unwrap();

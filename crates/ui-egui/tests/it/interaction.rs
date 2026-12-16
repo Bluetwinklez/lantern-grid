@@ -447,6 +447,8 @@ fn pointing_at_a_pivot_value_uses_getpivotdata_when_enabled() {
     text(&mut h, "=2*");
     click_cell(&mut h, "D4");
     assert_eq!(draft(&h), "=2*D4");
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    text(&mut h, "=2*");
     click_cell(&mut h, "E4");
     assert_eq!(draft(&h), r#"=2*GETPIVOTDATA("Sum of Sales",$D$3,"Region","E""ast")"#);
     key(&mut h, Key::Enter, Modifiers::NONE);
