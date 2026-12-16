@@ -194,12 +194,12 @@ fn the_accessible_grid_tracks_the_selected_cell() {
     let mut h = harness(s);
     crate::support::wait_for_file_work(&mut h);
     let grid = h.get_by_role_and_label(Role::Grid, "Sheet1");
-    assert_eq!(grid.accesskit_node().row_count(), Some(lantern_grid_engine::core::MAX_ROWS as usize));
-    assert_eq!(h.get_by_role_and_label(Role::GridCell, "A1").accesskit_node().value(), Some("First"));
+    assert_eq!(grid.accesskit_node().data().row_count(), Some(lantern_grid_engine::core::MAX_ROWS as usize));
+    assert_eq!(h.get_by_role_and_label(Role::GridCell, "A1").accesskit_node().value(), Some("First".to_owned()));
     click_cell(&mut h, "A1");
     key(&mut h, Key::ArrowRight, Modifiers::NONE);
     crate::support::wait_for_file_work(&mut h);
-    assert_eq!(h.get_by_role_and_label(Role::GridCell, "B1").accesskit_node().value(), Some("Second"));
+    assert_eq!(h.get_by_role_and_label(Role::GridCell, "B1").accesskit_node().value(), Some("Second".to_owned()));
     assert!(h.query_by_role_and_label(Role::GridCell, "A1").is_none());
 }
 
