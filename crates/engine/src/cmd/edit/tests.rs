@@ -1,6 +1,29 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::*;
 
+#[test]
+fn cell_set_explicit_calendar_date_preserves_existing_date_style() {
+    use lantern_grid_core::date::{DateSystem, serial_from_ymd};
+
+    for (system, expected) in [(DateSystem::D1900, 1462.0), (DateSystem::D1904, 0.0)] {
+        let mut s = Session::new();
+        s.new_workbook();
+        std::sync::Arc::make_mut(&mut s.doc_mut().unwrap().wb).date_system = system;
+        s.execute("home.numberFormat", json!({"range": "A1", "format": "yyyy-mm-dd"})).unwrap();
+        let serial = serial_from_ymd(system, 1904, 1, 1).unwrap();
+        assert_eq!(serial, expected);
+        s.execute("cell.set", json!({"cell": "A1", "dateSerial": serial})).unwrap();
+
+        let wb = &s.doc().unwrap().wb;
+        let sh = wb.active().unwrap();
+        let at = CellRef::new(0, 0);
+        assert_eq!(sh.value(at), Value::Number(expected));
+        assert_eq!(wb.styles.get(sh.style_id(at)).num_fmt.as_str(), "yyyy-mm-dd");
+        s.execute("edit.undo", json!({})).unwrap();
+        assert_eq!(s.doc().unwrap().wb.active().unwrap().value(at), Value::Empty);
+    }
+}
+
 /// Sheet1 and Sheet2 with a workbook range name, a name scoped to each sheet, a constant, a
 /// formula and a hidden name.
 fn go_to_workbook() -> Session {
@@ -937,4 +960,40 @@ fn find_and_replace_within_the_selection() {
     // The sheet scope is unchanged.
     let all = s.execute("edit.find", json!({"what": "pear", "all": true})).unwrap();
     assert_eq!(all["count"], 3, "A1, A3 and A4 on the whole sheet");
+}
+
+#[test]
+fn regex_find_and_replace_across_sheets_with_captures() {
+    let mut s = Session::new();
+    s.new_workbook();
+    s.execute("cell.set", json!({"cell": "A1", "input": "SKU-123"})).unwrap();
+    s.execute("home.insertSheet", json!({"name": "Two"})).unwrap();
+    s.execute("cell.set", json!({"cell": "A1", "input": "sku-456"})).unwrap();
+
+    let mut params = json!({"what": r"(sku)-(\d+)", "regex": true, "within": "workbook", "wholeCell": true, "all": true});
+    assert_eq!(s.execute("edit.find", params.clone()).unwrap()["count"], 2);
+    params["matchCase"] = json!(true);
+    assert_eq!(s.execute("edit.find", params.clone()).unwrap()["count"], 1);
+    params["matchCase"] = json!(false);
+    params["with"] = json!("$2/$1/$0/$$");
+    assert_eq!(s.execute("edit.replace", params).unwrap()["replaced"], 2);
+    assert_eq!(s.execute("cell.get", json!({"cell": "A1"})).unwrap()["value"], "456/sku/sku-456/$");
+}
+
+#[test]
+fn regex_mode_has_its_own_syntax_and_compilation_limits() {
+    let mut s = Session::new();
+    s.new_workbook();
+    s.execute("cell.set", json!({"cell": "A1", "input": "abcd"})).unwrap();
+    let mut p = json!({"what": "ab*", "wholeCell": true, "all": true});
+    assert_eq!(s.execute("edit.find", p.clone()).unwrap()["count"], 1);
+    p["regex"] = json!(true);
+    assert!(s.execute("edit.find", p.clone()).is_err(), "regex ab* cannot consume cd");
+    p["what"] = json!(r"\p{L}{10000}");
+    let err = s.execute("edit.find", p).unwrap_err();
+    assert!(err.to_string().contains("too complex"), "{err}");
+
+    let err = s.execute("edit.replace", json!({"what": "(.*)", "with": "$1".repeat(40_000), "regex": true})).unwrap_err();
+    assert!(err.to_string().contains("too long"), "{err}");
+    assert_eq!(s.execute("cell.get", json!({"cell": "A1"})).unwrap()["value"], "abcd");
 }

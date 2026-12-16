@@ -1,4 +1,6 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use regex::{Captures, Regex, RegexBuilder};
+
 use super::cell::input_to_cell;
 use super::{Cell, CellRef, EngineError, Json, Result, Session, Value, bad, bool_param, edit, json, str_param};
 
@@ -110,6 +112,34 @@ pub(crate) fn wildcard(text: &str, pat: &str) -> bool {
     state[p.len() / 64] & (1 << (p.len() % 64)) != 0
 }
 
+fn search_regex(p: &Json, what: &str, case: bool, whole: bool) -> Result<Option<Regex>> {
+    if !bool_param(p, "regex").unwrap_or(false) {
+        return Ok(None);
+    }
+    const TOO_COMPLEX: &str = "The regular expression is too complex.";
+    if what.len() > 32 * 1024 {
+        return Err(EngineError::Other(TOO_COMPLEX.into()));
+    }
+    let anchored;
+    let pattern = if whole {
+        anchored = format!(r"\A(?:{what})\z");
+        &anchored
+    } else {
+        what
+    };
+    RegexBuilder::new(pattern).case_insensitive(!case).size_limit(1024 * 1024).dfa_size_limit(1024 * 1024).build().map(Some).map_err(|err| {
+        let message = match err {
+            regex::Error::CompiledTooBig(_) => TOO_COMPLEX,
+            _ => "The regular expression is invalid.",
+        };
+        EngineError::Other(message.into())
+    })
+}
+
+fn search_matches(regex: Option<&Regex>, text: &str, what: &str, case: bool, whole: bool) -> bool {
+    regex.map_or_else(|| matches(text, what, case, whole), |re| re.is_match(text))
+}
+
 pub(super) fn find(s: &mut Session, p: &Json) -> Result<Json> {
     let what = str_param(p, "what").unwrap_or("").to_string();
     if what.is_empty() {
@@ -117,6 +147,7 @@ pub(super) fn find(s: &mut Session, p: &Json) -> Result<Json> {
     }
     let case = bool_param(p, "matchCase").unwrap_or(false);
     let whole = bool_param(p, "wholeCell").unwrap_or(false);
+    let regex = search_regex(p, &what, case, whole)?;
     let values = str_param(p, "lookIn") == Some("values");
     let by_cols = bool_param(p, "byColumns").unwrap_or(false);
     let all = bool_param(p, "all").unwrap_or(false);
@@ -139,7 +170,7 @@ pub(super) fn find(s: &mut Session, p: &Json) -> Result<Json> {
                 } else {
                     cell.input_text()
                 };
-                matches(&text, &what, case, whole).then_some((c, text))
+                search_matches(regex.as_ref(), &text, &what, case, whole).then_some((c, text))
             })
             .collect();
         if by_cols {
@@ -189,6 +220,7 @@ pub(super) fn replace(s: &mut Session, p: &Json) -> Result<Json> {
     }
     let case = bool_param(p, "matchCase").unwrap_or(false);
     let whole = bool_param(p, "wholeCell").unwrap_or(false);
+    let regex = search_regex(p, &what, case, whole)?;
     let all = bool_param(p, "all").unwrap_or(true);
     let workbook = str_param(p, "within") == Some("workbook");
     let selection = (str_param(p, "within") == Some("selection")).then(|| s.doc().map(|d| d.selection.clone())).transpose()?;
@@ -206,13 +238,16 @@ pub(super) fn replace(s: &mut Session, p: &Json) -> Result<Json> {
                     .map(|sh| sh.cells.iter().filter(|(c, cell)| cell.formula.is_none() && cell.py.is_none() || !crate::display::formula_hidden(&cx.wb, sh, *c)).map(|(c, _)| (c, sh.input_text(c))).collect())
                     .unwrap_or_default();
             for (c, text) in cells {
-                if (!all && c != active) || selection.as_ref().is_some_and(|sel| !sel.contains(c)) {
+                if (!all && (c != active || regex.is_some() && si != cx.wb.active_sheet())) || selection.as_ref().is_some_and(|sel| !sel.contains(c))
+                {
                     continue;
                 }
-                if !matches(&text, &what, case, whole) {
+                if !search_matches(regex.as_ref(), &text, &what, case, whole) {
                     continue;
                 }
-                let new = if whole {
+                let new = if let Some(re) = &regex {
+                    replace_regex_within(re, &text, with, REPLACE_CELL_MAX_BYTES)
+                } else if whole {
                     (with.len() <= REPLACE_CELL_MAX_BYTES).then(|| with.to_string())
                 } else if case {
                     replace_cs_within(&text, &what, with, REPLACE_CELL_MAX_BYTES)
@@ -269,6 +304,57 @@ pub(super) fn replace(s: &mut Session, p: &Json) -> Result<Json> {
         return Ok(json!({"replaced": n, "skipped": skipped}));
     }
     Ok(json!({"replaced": n}))
+}
+
+/// Expands captures one piece at a time so a short template cannot allocate unbounded output.
+fn expand_captures(out: &mut String, captures: &Captures<'_>, template: &str, limit: usize) -> Option<()> {
+    let mut rest = template;
+    while let Some((literal, tail)) = rest.split_once('$') {
+        push_within(out, literal, limit)?;
+        if let Some(next) = tail.strip_prefix('$') {
+            push_within(out, "$", limit)?;
+            rest = next;
+            continue;
+        }
+        let reference = if let Some(braced) = tail.strip_prefix('{') {
+            braced.split_once('}')
+        } else {
+            let end = tail.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'_').count();
+            (end > 0).then(|| tail.split_at(end))
+        };
+        if let Some((name, next)) = reference {
+            let capture = if let Ok(index) = name.parse::<usize>() { captures.get(index) } else { captures.name(name) };
+            if let Some(text) = capture {
+                push_within(out, text.as_str(), limit)?;
+            }
+            rest = next;
+        } else {
+            push_within(out, "$", limit)?;
+            rest = tail;
+        }
+    }
+    push_within(out, rest, limit)
+}
+
+fn push_within(out: &mut String, text: &str, limit: usize) -> Option<()> {
+    if text.len() > limit.saturating_sub(out.len()) {
+        return None;
+    }
+    out.push_str(text);
+    Some(())
+}
+
+fn replace_regex_within(re: &Regex, text: &str, template: &str, limit: usize) -> Option<String> {
+    let mut out = String::new();
+    let mut end = 0;
+    for captures in re.captures_iter(text) {
+        let matched = captures.get(0)?;
+        push_within(&mut out, &text[end..matched.start()], limit)?;
+        expand_captures(&mut out, &captures, template, limit)?;
+        end = matched.end();
+    }
+    push_within(&mut out, &text[end..], limit)?;
+    Some(out)
 }
 
 /// Whether case-folding `s` maps every char to exactly one char of the same UTF-8 length, so

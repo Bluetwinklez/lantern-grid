@@ -5,7 +5,6 @@ use super::{Icon, Rect, SheetApp, Tokens, Ui, big_button, json, keytip_table, po
 /// Draws the View tab: view modes, ruler/gridlines/formula-bar/headings toggles, zoom, freeze panes, theme, animations, interface size and language.
 pub(super) fn view(app: &mut SheetApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
-    let _ = t;
     for (icon, label, cmd) in [
         (Icon::Normal, "Normal", "view.normal"),
         (Icon::PageBreak, "Page Break\nPreview", "view.pageBreakPreview"),
@@ -100,6 +99,10 @@ pub(super) fn view(app: &mut SheetApp, ui: &mut Ui) {
         );
     });
     switch_windows(app, ui);
+    let mut dark_sheet = app.ui.dark_sheet;
+    if ui.add_enabled(t.dark, egui::Checkbox::new(&mut dark_sheet, lang.tr("Dark Worksheet Canvas"))).changed() {
+        act(app, "view.darkSheet", json!({"on": dark_sheet}));
+    }
     ui.vertical(|ui| {
         let label_response = ui.label(lang.tr("Display theme"));
         let mode = app.ui.theme_mode();

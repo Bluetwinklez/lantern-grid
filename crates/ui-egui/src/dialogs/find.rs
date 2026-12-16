@@ -45,17 +45,29 @@ pub(super) fn find(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog) {
     }
     let mut case = d.values.get("matchCase").and_then(Json::as_bool).unwrap_or(false);
     let mut whole = d.values.get("wholeCell").and_then(Json::as_bool).unwrap_or(false);
+    let lang = app.ui.language;
+    let mut regex = d.values.get("regex").and_then(Json::as_bool).unwrap_or(false);
     let mut wb = d.values.get("within").and_then(Json::as_str) == Some("workbook");
     ui.horizontal(|ui| {
         ui.checkbox(&mut case, "Match case");
         ui.checkbox(&mut whole, "Match entire cell contents");
         ui.checkbox(&mut wb, "Within workbook");
     });
-    d.values.insert("what".into(), json!(what));
-    d.values.insert("with".into(), json!(with));
-    d.values.insert("matchCase".into(), json!(case));
-    d.values.insert("wholeCell".into(), json!(whole));
-    d.values.insert("within".into(), json!(if wb { "workbook" } else { "sheet" }));
+    ui.checkbox(&mut regex, lang.tr("Regular expression"));
+    let mut regex_error = d.values.remove("regexError");
+    for (key, value) in [
+        ("what", json!(what)),
+        ("with", json!(with)),
+        ("matchCase", json!(case)),
+        ("wholeCell", json!(whole)),
+        ("within", json!(if wb { "workbook" } else { "sheet" })),
+        ("regex", json!(regex)),
+    ] {
+        if d.values.get(key) != Some(&value) {
+            regex_error = None;
+        }
+        d.values.insert(key.into(), value);
+    }
     // As in Excel, a selected range (more than one cell) limits the search on the sheet to it.
     // One selected cell, merged or not, searches the sheet, as in Excel.
     let range_selected = app.session.active().is_some_and(|doc| {
@@ -70,7 +82,15 @@ pub(super) fn find(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog) {
     } else {
         "sheet"
     };
-    let base = json!({"what": what, "matchCase": case, "wholeCell": whole, "within": within});
+    let base = json!({"what": what, "matchCase": case, "wholeCell": whole, "within": within, "regex": regex});
+    let mut report_error = |app: &mut SheetApp, e: String, show_other: bool| {
+        let cleaned = crate::clean_error(&e);
+        if regex && matches!(cleaned.as_str(), "The regular expression is invalid." | "The regular expression is too complex.") {
+            regex_error = Some(json!(cleaned));
+        } else if show_other {
+            app.message = Some(("Find and Replace".into(), cleaned));
+        }
+    };
     ui.horizontal(|ui| {
         if d.tab == "Replace" {
             if ui.button("Replace All").clicked() {
@@ -79,29 +99,45 @@ pub(super) fn find(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog) {
                 p["all"] = json!(true);
                 match app.run("edit.replace", p) {
                     Ok(r) => app.toast = Some((format!("All done. We made {} replacements.", r["replaced"]), crate::now_ms())),
-                    Err(e) => app.message = Some(("Find and Replace".into(), crate::clean_error(&e))),
+                    Err(e) => report_error(app, e, true),
                 }
             }
             if ui.button("Replace").clicked() {
                 let mut p = base.clone();
                 p["with"] = json!(with);
                 p["all"] = json!(false);
-                let _ = app.run("edit.replace", p);
-                let _ = app.run("edit.find", base.clone());
+                match app.run("edit.replace", p) {
+                    Err(e) if regex => report_error(app, e, true),
+                    _ => {
+                        let _ = app.run("edit.find", base.clone());
+                    }
+                }
             }
         }
         if ui.button("Find All").clicked() {
             let mut p = base.clone();
             p["all"] = json!(true);
-            d.result = app.run("edit.find", p).ok();
+            d.result = match app.run("edit.find", p) {
+                Ok(result) => Some(result),
+                Err(e) => {
+                    report_error(app, e, false);
+                    None
+                }
+            };
         }
         if ui.button("Find Next").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
             if let Err(e) = app.run("edit.find", base.clone()) {
-                app.message = Some(("Find and Replace".into(), crate::clean_error(&e)));
+                report_error(app, e, true);
             }
             app.grid.ensure_visible = true;
         }
     });
+    if let Some(error) = regex_error {
+        if let Some(message) = error.as_str() {
+            ui.colored_label(ui.visuals().error_fg_color, lang.tr(message));
+        }
+        d.values.insert("regexError".into(), error);
+    }
     if let Some(r) = &d.result
         && let Some(list) = r["results"].as_array()
     {

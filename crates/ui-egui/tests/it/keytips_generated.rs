@@ -844,6 +844,13 @@ fn keytip_hmm_() {
 }
 
 #[test]
+fn keytip_hms_() {
+    let mut h = harness(blank());
+    sequence(&mut h, "HMS", false);
+    assert!(h.state().session.journal.iter().any(|(id, _)| id == "home.centerAcrossSelection"), "HMS must journal home.centerAcrossSelection");
+}
+
+#[test]
 fn keytip_hmu_() {
     let mut h = harness(blank());
     sequence(&mut h, "HMU", false);

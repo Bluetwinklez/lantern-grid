@@ -318,6 +318,7 @@ pub(super) fn home(app: &mut SheetApp, ui: &mut Ui) {
                         ("Merge & Center", "home.mergeCenter", json!({})),
                         ("Merge Across", "home.mergeAcross", json!({})),
                         ("Merge Cells", "home.mergeCells", json!({})),
+                        ("Center Across Selection", "home.centerAcrossSelection", json!({})),
                         ("Unmerge Cells", "home.unmergeCells", json!({})),
                     ],
                 );

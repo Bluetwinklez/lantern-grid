@@ -193,3 +193,31 @@ fn title_bar_switch_and_file_menu_choose_the_theme() {
     system_theme(&mut h, Some(Theme::Dark));
     assert_appearance(&h, true);
 }
+
+#[test]
+fn dark_worksheet_persists_and_keeps_saved_and_printed_colors() {
+    let mut h = harness(UiState { dark: true, ribbon_tab: "View".into(), ..Default::default() });
+    {
+        let session = &mut h.state_mut().session;
+        session.execute("cell.set", json!({"cell": "A1", "input": "Title"})).unwrap();
+        session.execute("home.mergeCells", json!({"range": "A1:B1"})).unwrap();
+        session.execute("home.fillColor", json!({"range": "C1", "color": "#FFDC1C"})).unwrap();
+    }
+    h.run_steps(4);
+    crate::support::wait_for_file_work(&mut h);
+    let save = |app: &mut SheetApp| app.session.execute("file.saveBytes", json!({"format": "xlsx"})).unwrap()["base64"].clone();
+    let print = |app: &mut SheetApp| app.session.execute("file.exportPdf", json!({})).unwrap()["base64"].clone();
+    let saved_before = save(h.state_mut());
+    let printed_before = print(h.state_mut());
+
+    h.get_by_label("Dark Worksheet Canvas").click();
+    h.run_steps(4);
+    assert!(h.state().ui.dark_sheet);
+    let color = egui::Color32::from_rgb(30, 30, 30);
+    assert!(h.output().shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == color)).count() >= 2);
+    let restored: UiState = serde_json::from_value(preferences(&h)).unwrap();
+    assert!(restored.dark_sheet);
+    assert!(!serde_json::from_value::<UiState>(json!({"dark": true})).unwrap().dark_sheet);
+    assert_eq!(save(h.state_mut()), saved_before);
+    assert_eq!(print(h.state_mut()), printed_before);
+}

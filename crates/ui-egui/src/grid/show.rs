@@ -172,6 +172,8 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
     let outline = selection_outline(app, ui, &geo, sh, &sel, place, now);
     app.grid.geo = Some(geo.clone());
     let painter = ui.painter_at(rect);
+    // Page Layout presents the printable paper colors.
+    let t = t.for_worksheet(app.ui.dark_sheet && !paper);
     painter.rect_filled(rect, 0.0, t.grid_bg);
     // Everything up to the headers is painted in logical (left-to-right) coordinates.
     let mirror_from = painter.add(egui::Shape::Noop);
@@ -260,7 +262,7 @@ fn vertical_scroll_track(available: Rect, grid: Rect, rtl: bool) -> (f32, f32) {
     if rtl { (available.left(), grid.left()) } else { (grid.right(), available.right()) }
 }
 
-const COPY_ANIMATION_SECONDS: f64 = 2.0;
+const COPY_ANIMATION_SECONDS: f64 = 10.0;
 
 fn update_copy_phase(app: &mut SheetApp, place: (u64, usize), now: f64) -> bool {
     let Some(clip) = &app.session.clipboard else {
@@ -384,6 +386,9 @@ impl<F: Fn(&mut SheetApp, egui::Vec2) -> Geo> ActiveCellVisibility<'_, F> {
 }
 
 fn show_grid_interactions(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Response, geo: &Geo, sh: &Sheet, wb: &Workbook) {
+    if crate::date_picker::show(app, ui, geo, sh, wb) {
+        return;
+    }
     let window = app.session.active_window();
     let previous_popups = (app.grid.filter_menu, app.grid.list_picker, app.grid.header_menu, app.grid.fill_menu);
     // A pan the grid never saw end (it was hidden mid-drag) must not swallow the next press.
@@ -911,6 +916,29 @@ fn paint_pages(app: &mut SheetApp, p: &Painter, geo: &Geo, sh: &Sheet) {
         );
     }
     p.rect_stroke(pr, 0.0, Stroke::new(3.0, blue), StrokeKind::Outside);
+}
+
+#[cfg(test)]
+mod copy_outline_tests {
+    use super::*;
+
+    #[test]
+    fn copy_outline_stops_animating_after_ten_seconds() {
+        let mut session = lantern_grid_engine::Session::new();
+        session.new_workbook();
+        let mut app = SheetApp::new(session, Default::default());
+        app.ui.animations = true;
+        app.run("edit.copy", json!({})).unwrap();
+        let clip = app.session.clipboard.as_ref().unwrap();
+        let place = (clip.doc_uid, clip.sheet);
+
+        assert!(update_copy_phase(&mut app, place, 1.0));
+        assert!(update_copy_phase(&mut app, place, 10.99));
+        assert!(!update_copy_phase(&mut app, place, 11.0));
+        let phase = app.grid.marching_phase;
+        assert!(!update_copy_phase(&mut app, place, 30.0));
+        assert_eq!(app.grid.marching_phase, phase);
+    }
 }
 
 #[cfg(test)]

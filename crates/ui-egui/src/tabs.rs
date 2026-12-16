@@ -623,7 +623,7 @@ fn selection_statistics(app: &mut SheetApp, _ctx: &egui::Context, selecting: boo
         }
         let key = SelectionStatsKey { document: d.uid, sheet: Arc::downgrade(sh), ranges: ranges.clone() };
         #[cfg(not(target_arch = "wasm32"))]
-        if ranges.iter().map(|r| u64::from(r.width()) * u64::from(r.height())).fold(0u64, u64::saturating_add) >= 32_768 {
+        if ranges.iter().map(|r| u64::from(r.width()) * u64::from(r.height())).fold(0u64, u64::saturating_add) > 10_000 {
             // Limit the status bar to one scan at a time even if keyboard navigation changes the
             // range repeatedly. A result for an older selection is discarded above.
             if app.selection_stats_job.is_none() {

@@ -155,6 +155,11 @@ pub(super) fn context_menu(app: &mut SheetApp, ui: &mut egui::Ui) {
             if let Some(item) = insert_copied {
                 items.insert(6, item);
             }
+            if app.session.active().is_some_and(|d| {
+                d.wb.active().is_some_and(|sh| crate::date_picker::eligible(&d.wb, sh, d.selection.active))
+            }) {
+                items.push((crate::date_picker::LABEL, "cell.datePicker"));
+            }
             if link.is_some()
                 && let Some(i) = items.iter().position(|(_, id)| *id == "ui:insertLink")
             {

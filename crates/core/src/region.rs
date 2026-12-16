@@ -99,6 +99,16 @@ pub struct Region {
     pub currency_format_int: &'static str,
 }
 
+impl Region {
+    /// First calendar column, indexed into `weekdays` (Sunday is zero).
+    pub fn first_weekday(&self) -> usize {
+        match self.tag {
+            "en-US" | "en-IN" | "ja-JP" | "ko-KR" | "pt-BR" | "zh-TW" => 0,
+            _ => 1,
+        }
+    }
+}
+
 const EN_MONTHS: [&str; 12] =
     ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const EN_MONTHS_ABBR: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

@@ -361,6 +361,7 @@ pub struct GridState {
     pub renaming_tab: Option<usize>,
     pub rename_text: String,
     pub list_picker: Option<CellRef>,
+    pub(crate) date_picker: Option<crate::date_picker::Picker>,
     /// The open dropdown's entries, read once for the workbook, sheet and cell they came from, so
     /// an open list doesn't read its source again every frame.
     pub list_picker_items: Option<ListPickerItems>,

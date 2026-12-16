@@ -11,7 +11,7 @@
 //! interface text; no font file is stored in this repo.
 //!
 //! Chrome colours belong in [`Tokens`], each with a light and a dark value; colours
-//! drawn on the sheet keep their light value in both themes, because the sheet stays white. The
+//! drawn on the sheet default to a light canvas. The worksheet can opt into a dark palette. The
 //! foreground/background pairs are listed in `contrast_tests`, which holds them to WCAG 2 (4.5:1
 //! for text, 3:1 for glyphs) in both themes: a new token goes there too.
 
@@ -59,6 +59,7 @@ pub struct Tokens {
     pub pressed: Color32,
     pub separator: Color32,
     pub grid_bg: Color32,
+    sheet_is_dark: bool,
     /// Behind the pages in Page Layout view.
     pub desk: Color32,
     pub gridline: Color32,
@@ -230,6 +231,7 @@ impl Tokens {
             pressed: pick(dark, Color32::from_rgb(0xDD, 0xDD, 0xDD), Color32::from_rgb(0x4D, 0x4D, 0x4D)),
             separator: pick(dark, Color32::from_rgb(0xE0, 0xE0, 0xE0), Color32::from_rgb(0x48, 0x48, 0x48)),
             grid_bg: Color32::WHITE,
+            sheet_is_dark: false,
             desk: pick(dark, Color32::from_rgb(0xDE, 0xDE, 0xDE), Color32::from_rgb(0x3A, 0x3A, 0x3A)),
             gridline: Color32::from_rgb(0xE1, 0xE1, 0xE1),
             header_bg: pick(dark, Color32::from_rgb(0xF8, 0xF8, 0xF8), Color32::from_rgb(0x30, 0x30, 0x30)),
@@ -299,6 +301,43 @@ impl Tokens {
 
     pub fn get(ctx: &egui::Context) -> Tokens {
         if ctx.global_style().visuals.dark_mode { Tokens::dark() } else { Tokens::light() }
+    }
+
+    pub(crate) fn for_worksheet(mut self, dark_sheet: bool) -> Self {
+        if self.dark && dark_sheet {
+            self.sheet_is_dark = true;
+            self.grid_bg = rgb(0x1E1E1E);
+            self.gridline = rgb(0x363636);
+            self.cell_text = rgb(0xE6E6E6);
+            self.sel_border = rgb(0x63BD8A);
+        }
+        self
+    }
+
+    pub(crate) fn worksheet_fill(&self, fill: Color32) -> Color32 {
+        if !self.sheet_is_dark {
+            return fill;
+        }
+        // Reduce bright fills by scaling their channels together, retaining the original hue.
+        let scale = (0.16 / luminance(fill).max(0.16)).sqrt();
+        let shade = |channel| (f32::from(channel) * scale).round() as u8;
+        Color32::from_rgb(shade(fill.r()), shade(fill.g()), shade(fill.b()))
+    }
+
+    pub(crate) fn worksheet_text(&self, color: Color32, fill: Option<Color32>) -> Color32 {
+        if !self.sheet_is_dark {
+            return color;
+        }
+        let background = fill.map_or(self.grid_bg, |f| self.worksheet_fill(f));
+        if contrast(color, background) >= 4.5 {
+            color
+        } else if contrast(self.cell_text, background) >= 4.5 {
+            self.cell_text
+        } else if contrast(Color32::WHITE, background) >= 4.5 {
+            Color32::WHITE
+        } else {
+            Color32::BLACK
+        }
     }
 
     /// The ring around a focused control on a popup or menu surface. The sheet's own focus colour
@@ -488,6 +527,21 @@ mod contrast_tests {
             }
         }
         assert!(failures.is_empty(), "contrast failures:\n{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn dark_worksheet_colors_meet_text_contrast() {
+        let tokens = Tokens::dark().for_worksheet(true);
+        assert_eq!(tokens.grid_bg, rgb(0x1E1E1E));
+        assert_eq!(tokens.cell_text, rgb(0xE6E6E6));
+        assert_eq!(Tokens::light().for_worksheet(true).grid_bg, Color32::WHITE);
+        assert_eq!(Tokens::dark().for_worksheet(false).grid_bg, Color32::WHITE);
+        for fill in [None, Some(Color32::WHITE), Some(rgb(0xFFDC1C)), Some(rgb(0x30384A)), Some(rgb(0xB23779))] {
+            let shown_fill = fill.map_or(tokens.grid_bg, |f| tokens.worksheet_fill(f));
+            for color in [tokens.cell_text, Color32::BLACK, rgb(0xFF0000), rgb(0x001CFF)] {
+                assert!(contrast(tokens.worksheet_text(color, fill), shown_fill) >= 4.5);
+            }
+        }
     }
 
     #[test]

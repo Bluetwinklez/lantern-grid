@@ -30,6 +30,7 @@ pub mod control;
 pub mod control_ui;
 mod lantern_fonts_policy;
 pub mod credits;
+mod date_picker;
 pub mod dialogs;
 pub mod dnd;
 #[cfg(not(target_arch = "wasm32"))]
@@ -114,6 +115,8 @@ pub struct UiState {
     /// The manual preference, retained when following the system appearance.
     pub dark: bool,
     pub system_theme: bool,
+    /// Use a dark worksheet canvas when the interface theme is dark.
+    pub dark_sheet: bool,
     pub ribbon_tab: String,
     pub ribbon_collapsed: bool,
     pub formula_bar_expanded: bool,
@@ -173,6 +176,7 @@ impl Default for UiState {
         UiState {
             dark: false,
             system_theme: false,
+            dark_sheet: false,
             ribbon_tab: "Home".into(),
             ribbon_collapsed: false,
             formula_bar_expanded: false,

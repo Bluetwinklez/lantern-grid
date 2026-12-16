@@ -629,6 +629,10 @@ fn handle_cell_double_click(app: &mut SheetApp, input: &InteractionInput<'_>, c:
                 }
             }
         }
+        if crate::date_picker::open(app, c) {
+            input.context.request_repaint();
+            return true;
+        }
         // Following a hyperlink requires a single click in Excel; double-click edits.
         app.begin_edit(None, false);
         return true;

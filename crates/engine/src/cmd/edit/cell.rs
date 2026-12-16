@@ -135,9 +135,18 @@ pub(super) fn cell_set(s: &mut Session, p: &Json) -> Result<Json> {
         None => s.doc()?.selection.active,
     };
     // Both spellings take a string, number or boolean, as typed (#697).
-    let input = p.get("input").or_else(|| p.get("value")).map(json_to_input).ok_or_else(|| bad("cell.set", "missing `input` (or `value`)"))?;
     let array = bool_param(p, "array").unwrap_or(false);
     let d = s.doc()?;
+    let date = p.get("dateSerial").map(|v| {
+        v.as_f64()
+            .filter(|n| !array && n.fract() == 0.0 && (0.0..=lantern_grid_core::date::max_serial(d.wb.date_system) as f64).contains(n))
+            .ok_or_else(|| bad("cell.set", "The date value is invalid."))
+    }).transpose()?;
+    let input = if date.is_some() {
+        String::new()
+    } else {
+        p.get("input").or_else(|| p.get("value")).map(json_to_input).ok_or_else(|| bad("cell.set", "missing `input` (or `value`)"))?
+    };
     if let Some(sh) = d.wb.sheet(sheet)
         && sh.is_protected()
         && d.wb.styles.get(sh.style_id(at)).protection.locked
@@ -214,7 +223,17 @@ pub(super) fn cell_set(s: &mut Session, p: &Json) -> Result<Json> {
             }
             return Ok(Json::Null);
         }
-        let cell = input_to_cell(&input, sheet, at, &mut cx.wb)?;
+        let cell = if let Some(serial) = date {
+            let mut style = cx.wb.sheet(sheet).map(|sh| sh.style_id(at)).unwrap_or_default();
+            let format = cx.wb.styles.get(style).num_fmt.as_str();
+            if !crate::display::number_format(format).date_shape(serial).is_some_and(|(calendar, _)| calendar) {
+                let region = str_param(p, "dateRegion").map(lantern_grid_core::region::lookup).unwrap_or_else(lantern_grid_core::region::default_region);
+                style = cx.wb.styles.derive(style, |st| st.num_fmt = lantern_grid_model::NumFmt::new(region.short_date));
+            }
+            Some(Cell { value: Value::Number(serial), style, ..Default::default() })
+        } else {
+            input_to_cell(&input, sheet, at, &mut cx.wb)?
+        };
         let sh = cx.sheet_mut(sheet)?;
         match cell {
             Some(c) => sh.set_cell(at, c),

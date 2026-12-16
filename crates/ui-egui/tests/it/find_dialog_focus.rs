@@ -59,3 +59,23 @@ fn find_all_with_a_range_selected_searches_only_the_range() {
         assert_eq!(count, Some(json!(expected)), "{range} selected");
     }
 }
+
+#[test]
+fn invalid_regular_expression_is_reported_inside_the_dialog() {
+    use egui_kittest::kittest::Queryable;
+
+    let mut h = harness();
+    h.state_mut().open_dialog("find", json!({}));
+    h.run_steps(6);
+    crate::support::wait_for_file_work(&mut h);
+    h.input_mut().events.push(Event::Text("(".into()));
+    h.run_steps(4);
+    h.get_by_label("Regular expression").click();
+    h.run_steps(4);
+    h.get_by_label("Find All").click();
+    h.run_steps(4);
+
+    h.get_by_label("The regular expression is invalid.");
+    assert_eq!(h.state().dialog.as_ref().unwrap().name, "find");
+    assert!(h.state().message.is_none());
+}

@@ -608,6 +608,28 @@ mod tests {
     }
 
     #[test]
+    fn wave_one_labels_are_translated_in_every_catalog() {
+        for key in [
+            "Center Across Selection",
+            "Regular expression",
+            "The regular expression is invalid.",
+            "The regular expression is too complex.",
+            "Dark Worksheet Canvas",
+            "Date Picker",
+            "The date value is invalid.",
+            "Previous Month",
+            "Next Month",
+            "Today",
+        ] {
+            assert_eq!(Language::En.tr(key), key);
+            for language in Language::ALL.into_iter().filter(|l| *l != Language::En) {
+                let shown = language.translated(key).unwrap_or_else(|| panic!("{}: no row for {key:?}", language.code()));
+                assert!(!shown.trim().is_empty() && shown != key, "{}: missing translation for {key:?}", language.code());
+            }
+        }
+    }
+
+    #[test]
     fn fill_puts_each_value_in_once() {
         // A value holding a placeholder (a macro named `{steps}`) is shown as it is.
         assert_eq!(fill("Ran macro “{name}” ({steps} steps)", &[("name", "{steps}"), ("steps", "3")]), "Ran macro “{steps}” (3 steps)");

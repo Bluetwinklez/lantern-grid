@@ -397,11 +397,15 @@ pub(crate) fn dispatch(app: &mut SheetApp, ctx: &egui::Context, key: Key, physic
         Shortcut::QuickAnalysis => crate::ribbon::quick_analysis(app),
         Shortcut::ContextMenu => app.grid.context_menu = Some(geo.cell_rect(sh, active).center()),
         Shortcut::DropDown => {
-            if sh.validations.iter().any(|d| d.in_cell_dropdown && d.ranges.iter().any(|r| r.contains(active))) {
+            if sh.validations.iter().any(|d| {
+                d.kind == lantern_grid_engine::model::ValidationKind::List && d.in_cell_dropdown && d.ranges.iter().any(|r| r.contains(active))
+            }) {
                 app.grid.list_picker = Some(active);
             } else if sh.has_filter_button(active) {
                 let at = geo.mirror_pos(crate::grid::filter_button_rect(geo, sh, active).center());
                 app.grid.filter_menu = Some((active.col, active.row, at));
+            } else if crate::date_picker::open(app, active) {
+                ctx.request_repaint();
             }
         }
         Shortcut::Zoom(step) => {

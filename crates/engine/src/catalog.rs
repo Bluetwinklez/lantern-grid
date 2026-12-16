@@ -51,6 +51,7 @@ pub const CATALOG: &[(&str, &str, &str, &str)] = &[
     ("home.mergeCenter", "Home", "Alignment", "Merge & Center"),
     ("home.mergeAcross", "Home", "Alignment", "Merge Across"),
     ("home.mergeCells", "Home", "Alignment", "Merge Cells"),
+    ("home.centerAcrossSelection", "Home", "Alignment", "Center Across Selection"),
     ("home.unmergeCells", "Home", "Alignment", "Unmerge Cells"),
     ("home.numberFormat", "Home", "Number", "Number Format"),
     ("home.accounting", "Home", "Number", "Accounting Number Format"),

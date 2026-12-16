@@ -117,6 +117,7 @@ pub const SEQUENCES: &[(&str, Entry)] = &[
     ("HMA", Entry::Finish(Action::Command("home.mergeAcross"))), // Excel: Merge Across
     ("HMC", Entry::Finish(Action::Command("home.mergeCenter"))), // Excel: Merge & Center
     ("HMM", Entry::Finish(Action::Command("home.mergeCells"))), // Excel: Merge Cells
+    ("HMS", Entry::Finish(Action::Command("home.centerAcrossSelection"))),
     ("HMU", Entry::Finish(Action::Command("home.unmergeCells"))), // Excel: Unmerge Cells
     ("HN", Entry::Finish(Action::Control("home.numberFormat"))), // Excel: Number Format; opens the number-format dropdown
     ("HOA", Entry::Finish(Action::Command("home.autofitRowHeight"))), // Excel: AutoFit Row Height

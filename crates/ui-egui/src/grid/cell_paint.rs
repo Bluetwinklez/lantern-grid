@@ -9,7 +9,6 @@ use super::{
 pub(super) struct Look {
     pub(super) style: Style,
     pub(super) fill: Option<Color32>,
-    pub(super) text_color: Color32,
 }
 
 pub(super) fn col32(c: Color, wb: &Workbook, default: Color32) -> Color32 {
@@ -93,8 +92,7 @@ pub(super) fn look(wb: &Workbook, si: usize, sh: &Sheet, c: CellRef, cf: &mut Cf
     {
         fill = Some(theme::color32(rgb));
     }
-    let text_color = col32(style.font.color, wb, Color32::BLACK);
-    (Look { style, fill, text_color }, cfl)
+    (Look { style, fill }, cfl)
 }
 
 /// Text for a value with General narrowing to the available width.

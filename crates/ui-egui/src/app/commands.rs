@@ -275,6 +275,14 @@ impl SheetApp {
                 }
                 Ok(json!({"mode": self.ui.theme_mode()}))
             }
+            "view.darkSheet" => {
+                self.ui.dark_sheet = p.get("on").and_then(Json::as_bool).unwrap_or(!self.ui.dark_sheet);
+                Ok(json!({"on": self.ui.dark_sheet}))
+            }
+            "cell.datePicker" => {
+                let opened = self.session.active().map(|d| d.selection.active).is_some_and(|cell| crate::date_picker::open(self, cell));
+                Ok(json!({"opened": opened}))
+            }
             "view.animations" => {
                 self.ui.animations = p.get("on").and_then(Json::as_bool).unwrap_or(!self.ui.animations);
                 Ok(json!({"on": self.ui.animations}))

@@ -792,6 +792,13 @@
    "note": ""
   },
   {
+   "seq": "HMS",
+   "kind": "command",
+   "target": "home.centerAcrossSelection",
+   "excel": "",
+   "note": ""
+  },
+  {
    "seq": "HMU",
    "kind": "command",
    "target": "home.unmergeCells",

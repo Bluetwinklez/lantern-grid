@@ -6,7 +6,7 @@ use lantern_grid_model::{BorderLine, BorderStyle, Borders, Color, Fill, HAlign, 
 use serde_json::{Value as Json, json};
 
 use super::{
-    CommandSpec, EngineError, Result, Session, bad, bool_param, cmd, edit, f64_param, has_doc, ok, parse_lines, split_sheet, str_param,
+    CommandSpec, Ctx, EngineError, Result, Session, bad, bool_param, cmd, edit, f64_param, has_doc, ok, parse_lines, split_sheet, str_param,
     target_ranges, target_sheet,
 };
 
@@ -132,6 +132,11 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!("home.mergeCenter", "Merge & Center", ["Home", "Alignment"], None, "{range?}", has_doc, |s, p| merge(s, p, "center")),
         cmd!("home.mergeAcross", "Merge Across", ["Home", "Alignment"], None, "{range?}", has_doc, |s, p| merge(s, p, "across")),
         cmd!("home.mergeCells", "Merge Cells", ["Home", "Alignment"], None, "{range?}", has_doc, |s, p| merge(s, p, "cells")),
+        cmd!("home.centerAcrossSelection", "Center Across Selection", ["Home", "Alignment"], None, "{range?}", has_doc, |s, p| merge(
+            s,
+            p,
+            "centerAcross"
+        )),
         cmd!("home.unmergeCells", "Unmerge Cells", ["Home", "Alignment"], None, "{range?}", has_doc, |s, p| merge(s, p, "unmerge")),
         // Number
         cmd!(
@@ -243,71 +248,76 @@ fn with(p: &Json, key: &str, v: Json) -> Json {
 pub(crate) fn apply_style(s: &mut Session, p: &Json, f: impl Fn(&mut Style)) -> Result<Json> {
     let sheet = target_sheet(s, p)?;
     let ranges = target_ranges(s, p)?;
-    let guarded = s.doc()?.wb.sheet(sheet).is_some_and(|sh| sh.protection.is_some());
-    if s.doc()?.wb.sheet(sheet).is_some_and(|sh| sh.protection.as_ref().is_some_and(|pr| !pr.format_cells)) {
-        return Err(EngineError::Other("The cell or chart you're trying to change is on a protected sheet.".into()));
-    }
     edit(s, |cx| {
-        // Formatting on a protected sheet keeps the cell's permission flags: a format call
-        // that flips `locked` from the format permission would authorize content edits that
-        // the password should still gate, so those flags may not change (Excel keeps that
-        // checkbox disabled while the sheet is protected).
-        const FLAG_GUARD: &str = "You can't change cell protection on a protected sheet. Unprotect it first.";
-        macro_rules! guard_flags {
-            ($old:expr, $new:expr) => {
-                if guarded && cx.wb.styles.get($old).protection != cx.wb.styles.get($new).protection {
-                    return Err(EngineError::Other(FLAG_GUARD.into()));
-                }
-            };
-        }
-        let mut cache: std::collections::HashMap<StyleId, StyleId> = std::collections::HashMap::new();
-        for r in &ranges {
-            let full_rows = r.is_full_rows();
-            let full_cols = r.is_full_cols();
-            if full_rows || full_cols {
-                // Line formats.
-                let lines: Vec<u32> = if full_rows && !full_cols { (r.start.row..=r.end.row).collect() } else { (r.start.col..=r.end.col).collect() };
-                for line in lines {
-                    let cur = {
-                        let sh = cx.wb.sheet(sheet);
-                        let info = if full_rows && !full_cols { sh.and_then(|s| s.rows.get(&line)) } else { sh.and_then(|s| s.cols.get(&line)) };
-                        info.and_then(|i| i.style).unwrap_or_default()
-                    };
-                    let new = *cache.entry(cur).or_insert_with(|| cx.wb.styles.derive(cur, &f));
-                    guard_flags!(cur, new);
-                    let sh = cx.sheet_mut(sheet)?;
-                    let map = if full_rows && !full_cols { &mut sh.rows } else { &mut sh.cols };
-                    map.entry(line).or_default().style = Some(new);
-                }
-                // Existing cells in those lines.
-                let cells: Vec<(CellRef, StyleId)> =
-                    cx.wb.sheet(sheet).map(|sh| sh.cells.iter_range(*r).map(|(c, x)| (c, x.style)).collect()).unwrap_or_default();
-                for (c, st) in &cells {
-                    let new = *cache.entry(*st).or_insert_with(|| cx.wb.styles.derive(*st, &f));
-                    guard_flags!(*st, new);
-                    cx.sheet_mut(sheet)?.set_style(*c, new);
-                }
-                // Formatting touched these cells: re-fit their rows (Excel auto-fits).
-                cx.fit_rows.extend(cells.iter().map(|(c, _)| (sheet, c.row)));
-                continue;
-            }
-            if r.count() > 4_000_000 {
-                return Err(bad("format", "selection too large to format cell by cell"));
-            }
-            if r.height() <= 100_000 {
-                cx.fit_rows.extend((r.start.row..=r.end.row).map(|row| (sheet, row)));
-            }
-            for c in r.iter() {
-                let st = cx.wb.sheet(sheet).map(|sh| sh.style_id(c)).unwrap_or_default();
-                let new = *cache.entry(st).or_insert_with(|| cx.wb.styles.derive(st, &f));
-                if new != st {
-                    guard_flags!(st, new);
-                    cx.sheet_mut(sheet)?.set_style(c, new);
-                }
-            }
-        }
+        apply_style_in_edit(cx, sheet, &ranges, f)?;
         Ok(Json::Null)
     })
+}
+
+fn apply_style_in_edit(cx: &mut Ctx<'_>, sheet: usize, ranges: &[RangeRef], f: impl Fn(&mut Style)) -> Result<()> {
+    let guarded = cx.wb.sheet(sheet).is_some_and(|sh| sh.protection.is_some());
+    if cx.wb.sheet(sheet).is_some_and(|sh| sh.protection.as_ref().is_some_and(|pr| !pr.format_cells)) {
+        return Err(EngineError::Other("The cell or chart you're trying to change is on a protected sheet.".into()));
+    }
+    // Formatting on a protected sheet keeps the cell's permission flags: a format call
+    // that flips `locked` from the format permission would authorize content edits that
+    // the password should still gate, so those flags may not change (Excel keeps that
+    // checkbox disabled while the sheet is protected).
+    const FLAG_GUARD: &str = "You can't change cell protection on a protected sheet. Unprotect it first.";
+    macro_rules! guard_flags {
+        ($old:expr, $new:expr) => {
+            if guarded && cx.wb.styles.get($old).protection != cx.wb.styles.get($new).protection {
+                return Err(EngineError::Other(FLAG_GUARD.into()));
+            }
+        };
+    }
+    let mut cache: std::collections::HashMap<StyleId, StyleId> = std::collections::HashMap::new();
+    for r in ranges {
+        let full_rows = r.is_full_rows();
+        let full_cols = r.is_full_cols();
+        if full_rows || full_cols {
+            // Line formats.
+            let lines: Vec<u32> = if full_rows && !full_cols { (r.start.row..=r.end.row).collect() } else { (r.start.col..=r.end.col).collect() };
+            for line in lines {
+                let cur = {
+                    let sh = cx.wb.sheet(sheet);
+                    let info = if full_rows && !full_cols { sh.and_then(|s| s.rows.get(&line)) } else { sh.and_then(|s| s.cols.get(&line)) };
+                    info.and_then(|i| i.style).unwrap_or_default()
+                };
+                let new = *cache.entry(cur).or_insert_with(|| cx.wb.styles.derive(cur, &f));
+                guard_flags!(cur, new);
+                let sh = cx.sheet_mut(sheet)?;
+                let map = if full_rows && !full_cols { &mut sh.rows } else { &mut sh.cols };
+                map.entry(line).or_default().style = Some(new);
+            }
+            // Existing cells in those lines.
+            let cells: Vec<(CellRef, StyleId)> =
+                cx.wb.sheet(sheet).map(|sh| sh.cells.iter_range(*r).map(|(c, x)| (c, x.style)).collect()).unwrap_or_default();
+            for (c, st) in &cells {
+                let new = *cache.entry(*st).or_insert_with(|| cx.wb.styles.derive(*st, &f));
+                guard_flags!(*st, new);
+                cx.sheet_mut(sheet)?.set_style(*c, new);
+            }
+            // Formatting touched these cells: re-fit their rows (Excel auto-fits).
+            cx.fit_rows.extend(cells.iter().map(|(c, _)| (sheet, c.row)));
+            continue;
+        }
+        if r.count() > 4_000_000 {
+            return Err(bad("format", "selection too large to format cell by cell"));
+        }
+        if r.height() <= 100_000 {
+            cx.fit_rows.extend((r.start.row..=r.end.row).map(|row| (sheet, row)));
+        }
+        for c in r.iter() {
+            let st = cx.wb.sheet(sheet).map(|sh| sh.style_id(c)).unwrap_or_default();
+            let new = *cache.entry(st).or_insert_with(|| cx.wb.styles.derive(st, &f));
+            if new != st {
+                guard_flags!(st, new);
+                cx.sheet_mut(sheet)?.set_style(c, new);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The style of the active cell (what toggles read).
@@ -645,19 +655,21 @@ fn merge(s: &mut Session, p: &Json, how: &str) -> Result<Json> {
         if how == "center" && s.doc()?.wb.sheet(sheet).is_some_and(|sh| ranges.iter().all(|r| sh.merges.contains(r))) { "unmerge" } else { how };
     // Excel has no merged cells in a table (a file with one loses the table when Excel opens it):
     // merging there is refused, unmerging is still allowed.
-    if how != "unmerge" && s.doc()?.wb.sheet(sheet).is_some_and(|sh| sh.tables.iter().any(|t| ranges.iter().any(|r| t.range.intersects(r)))) {
+    if !matches!(how, "unmerge" | "centerAcross")
+        && s.doc()?.wb.sheet(sheet).is_some_and(|sh| sh.tables.iter().any(|t| ranges.iter().any(|r| t.range.intersects(r))))
+    {
         return Err(EngineError::Other("You can't merge cells in a table.".into()));
     }
     edit(s, |cx| {
         let mut touched = Vec::new();
         // Areas whose merging changes: a merged cell blocks a dynamic array's spill.
-        let mut areas: Vec<RangeRef> = ranges.clone();
+        let mut areas = if how == "centerAcross" { Vec::new() } else { ranges.clone() };
         for r in &ranges {
             let sh = cx.sheet_mut(sheet)?;
             areas.extend(sh.merges.iter().filter(|m| m.intersects(r)));
             sh.merges.retain(|m| !m.intersects(r));
             match how {
-                "unmerge" => {}
+                "unmerge" | "centerAcross" => {}
                 "across" => {
                     for row in r.start.row..=r.end.row {
                         let m = RangeRef::new(CellRef::new(row, r.start.col), CellRef::new(row, r.end.col));
@@ -708,6 +720,9 @@ fn merge(s: &mut Session, p: &Json, how: &str) -> Result<Json> {
             touched.extend(blocked.map(|(c, _)| (sheet, c)));
         }
         cx.changed.extend(touched);
+        if how == "centerAcross" {
+            apply_style_in_edit(cx, sheet, &ranges, |st| st.align.h = HAlign::CenterAcross)?;
+        }
         Ok(())
     })?;
     if how == "center" {
@@ -922,6 +937,41 @@ pub use sizes::{approx_text_width, chars_to_points};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn center_across_unmerges_formats_and_undoes_in_one_step() {
+        let mut s = Session::new();
+        s.new_workbook();
+        s.execute("range.setValues", json!({"range": "A1", "values": [["Title", null, null, null, "Other"]]})).unwrap();
+        s.execute("home.mergeCells", json!({"range": "A1:B1"})).unwrap();
+        s.execute("selection.set", json!({"range": "A1:E1"})).unwrap();
+
+        s.execute("home.centerAcrossSelection", json!({})).unwrap();
+        let wb = &s.doc().unwrap().wb;
+        let sh = wb.active().unwrap();
+        assert!(sh.merges.is_empty());
+        for col in 0..5 {
+            assert_eq!(wb.styles.get(sh.style_id(CellRef::new(0, col))).align.h, HAlign::CenterAcross);
+        }
+        assert_eq!(sh.value(CellRef::new(0, 4)), lantern_grid_core::Value::text("Other"));
+
+        let bytes = lantern_grid_xlsx::write_xlsx(wb).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let mut styles = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name("xl/styles.xml").unwrap(), &mut styles).unwrap();
+        assert!(styles.contains(r#"horizontal="centerContinuous""#));
+
+        let (saved, _) = lantern_grid_xlsx::read_xlsx(&bytes).unwrap();
+        let saved_sheet = saved.active().unwrap();
+        assert!(saved_sheet.merges.is_empty());
+        assert_eq!(saved.styles.get(saved_sheet.style_id(CellRef::new(0, 3))).align.h, HAlign::CenterAcross);
+
+        s.execute("edit.undo", json!({})).unwrap();
+        let wb = &s.doc().unwrap().wb;
+        let sh = wb.active().unwrap();
+        assert_eq!(sh.merges, vec![RangeRef::parse("A1:B1").unwrap()]);
+        assert_eq!(wb.styles.get(sh.style_id(CellRef::new(0, 0))).align.h, HAlign::General);
+    }
 
     #[test]
     fn merge_across_keeps_the_first_value_of_each_row() {
