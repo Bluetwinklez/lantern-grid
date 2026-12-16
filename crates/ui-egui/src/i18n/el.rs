@@ -6,6 +6,7 @@
 /// Returns the Greek translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Refresh on edit" => "Ανανέωση κατά την επεξεργασία",
         "Linear Trend" => "Γραμμική τάση",
         "Growth Trend" => "Εκθετική τάση",
         "Diagram" => "Διάγραμμα",

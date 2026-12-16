@@ -4,6 +4,7 @@
 /// Returns the French translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Refresh on edit" => "Actualiser lors de la modification",
         "Linear Trend" => "Tendance linéaire",
         "Growth Trend" => "Tendance géométrique",
         "Diagram" => "Diagramme",

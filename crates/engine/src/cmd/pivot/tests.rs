@@ -2088,3 +2088,101 @@ fn renaming_a_defined_name_leaves_a_table_source_on_its_table() {
     let gt = find_row(&s, "Grand Total").unwrap();
     assert_eq!(val(&s, &CellRef::new(gt, 1).a1()), Value::Number(72.0));
 }
+
+/// A value on a named sheet (the active sheet can change while a test edits the source).
+fn on(s: &Session, sheet: &str, a: &str) -> Value {
+    let d = s.doc().unwrap();
+    let si = d.wb.sheet_index(sheet).unwrap();
+    d.wb.sheet(si).unwrap().value(CellRef::parse(a).unwrap())
+}
+
+#[test]
+fn refresh_on_edit_follows_the_source() {
+    let mut s = sales();
+    s.execute("insert.pivotTable", json!({"rows": ["Region"], "columns": ["Product"], "values": ["Sales"]})).unwrap();
+    assert_eq!(pt(&s).last_range.unwrap().a1(), "A3:E8");
+    assert!(!pt(&s).auto_refresh, "off by default");
+    // Off: the report keeps its values until a refresh.
+    s.execute("range.setValues", json!({"range": "Sheet1!E2", "values": [[1100]]})).unwrap();
+    assert_eq!(on(&s, "Sheet2", "E8"), Value::Number(TOTAL));
+    // Turning it on brings the report up to date in the same step.
+    let before = s.doc().unwrap().revision;
+    let r = s.execute("pivot.options", json!({"pivot": "PivotTable1", "autoRefresh": true})).unwrap();
+    assert_eq!(r["autoRefresh"], true);
+    assert_eq!(r["enableShowDetails"], true);
+    assert!(s.doc().unwrap().wb.sheets.iter().any(|sh| sh.pivots.iter().any(|p| p.auto_refresh)));
+    assert_eq!(on(&s, "Sheet2", "E8"), Value::Number(TOTAL + 1000.0));
+    assert_eq!(s.execute("pivot.fields", json!({"pivot": "PivotTable1"})).unwrap()["autoRefresh"], true);
+    // Asking again changes nothing and adds no undo step.
+    let after = s.doc().unwrap().revision;
+    assert_ne!(after, before);
+    s.execute("pivot.options", json!({"pivot": "PivotTable1", "autoRefresh": true})).unwrap();
+    assert_eq!(s.doc().unwrap().revision, after);
+    assert!(s.execute("pivot.options", json!({"pivot": "PivotTable1", "autoRefresh": "yes"})).is_err());
+    // A formula reading the report follows each refresh.
+    s.execute("cell.set", json!({"cell": "Sheet2!G1", "input": r#"=GETPIVOTDATA("Sales",$A$3,"Region","East")"#})).unwrap();
+    assert_eq!(on(&s, "Sheet2", "G1"), Value::Number(1415.0));
+    s.execute("range.setValues", json!({"range": "Sheet1!E2", "values": [[200]]})).unwrap();
+    assert_eq!(on(&s, "Sheet2", "E5"), Value::Number(515.0));
+    assert_eq!(on(&s, "Sheet2", "E8"), Value::Number(TOTAL + 100.0));
+    assert_eq!(on(&s, "Sheet2", "G1"), Value::Number(515.0));
+    // An edit outside the source leaves the report alone.
+    let report_before = s.doc().unwrap().wb.sheet(s.doc().unwrap().wb.sheet_index("Sheet2").unwrap()).unwrap().cells.clone();
+    s.execute("range.setValues", json!({"range": "Sheet1!H20", "values": [[5]]})).unwrap();
+    let d = s.doc().unwrap();
+    let report_after = &d.wb.sheet(d.wb.sheet_index("Sheet2").unwrap()).unwrap().cells;
+    assert!(report_before.diff(report_after).is_empty());
+    // Undo the edit outside the source, then the source edit: its refresh goes with it.
+    s.execute("edit.undo", json!({})).unwrap();
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(on(&s, "Sheet1", "E2"), Value::Number(1100.0));
+    assert_eq!(on(&s, "Sheet2", "E8"), Value::Number(TOTAL + 1000.0));
+    assert_eq!(on(&s, "Sheet2", "G1"), Value::Number(1415.0));
+}
+
+#[test]
+fn refresh_on_edit_follows_recalculated_source_formulas() {
+    let mut s = sales();
+    s.execute("insert.pivotTable", json!({"rows": ["Region"], "values": ["Sales"]})).unwrap();
+    s.execute("pivot.options", json!({"pivot": "PivotTable1", "autoRefresh": true})).unwrap();
+    let total = |s: &Session| {
+        let d = s.doc().unwrap();
+        let si = d.wb.sheet_index("Sheet2").unwrap();
+        let p = d.wb.sheet(si).unwrap().pivots[0].clone();
+        let r = p.last_range.unwrap();
+        on(s, "Sheet2", &CellRef::new(r.end.row, r.end.col).a1())
+    };
+    assert_eq!(total(&s), Value::Number(TOTAL));
+    // E3 (West, 50) becomes a formula over a cell outside the source.
+    s.execute("cell.set", json!({"cell": "Sheet1!G1", "input": "7"})).unwrap();
+    s.execute("cell.set", json!({"cell": "Sheet1!E3", "input": "=G1*10"})).unwrap();
+    assert_eq!(total(&s), Value::Number(TOTAL + 20.0));
+    // Only the precedent changes; the recalculated source value still refreshes the report.
+    s.execute("cell.set", json!({"cell": "Sheet1!G1", "input": "8"})).unwrap();
+    assert_eq!(on(&s, "Sheet1", "E3"), Value::Number(80.0));
+    assert_eq!(total(&s), Value::Number(TOTAL + 30.0));
+    // Turned off, the report stays as it was.
+    s.execute("pivot.options", json!({"pivot": "PivotTable1", "autoRefresh": false})).unwrap();
+    s.execute("cell.set", json!({"cell": "Sheet1!G1", "input": "9"})).unwrap();
+    assert_eq!(total(&s), Value::Number(TOTAL + 30.0));
+}
+
+#[test]
+fn refresh_on_edit_keeps_the_last_report_when_it_cannot_refresh() {
+    let mut s = sales();
+    s.execute("insert.pivotTable", json!({"rows": ["Region"], "values": ["Sales"]})).unwrap();
+    s.execute("pivot.options", json!({"pivot": "PivotTable1", "autoRefresh": true})).unwrap();
+    let range = pt_named(&s, "PivotTable1").last_range.unwrap();
+    // Data right below the report: a new region would grow the report onto it.
+    let below = CellRef::new(range.end.row + 1, range.start.col).a1();
+    s.execute("cell.set", json!({"cell": format!("Sheet2!{below}"), "input": "keep"})).unwrap();
+    s.execute("range.setValues", json!({"range": "Sheet1!A2", "values": [["Central"]]})).unwrap();
+    // The edit itself goes through; the report and the blocking cell stay as they were.
+    assert_eq!(on(&s, "Sheet1", "A2"), Value::text("Central"));
+    assert_eq!(on(&s, "Sheet2", &below), Value::text("keep"));
+    assert_eq!(pt_named(&s, "PivotTable1").last_range, Some(range));
+}
+
+fn pt_named(s: &Session, name: &str) -> lantern_grid_model::PivotTable {
+    s.doc().unwrap().wb.sheets.iter().flat_map(|sh| sh.pivots.iter()).find(|p| p.name == name).unwrap().clone()
+}

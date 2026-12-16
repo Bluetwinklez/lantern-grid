@@ -451,6 +451,16 @@ pub(crate) fn commit<R>(d: &mut DocState, f: impl FnOnce(&mut Ctx) -> Result<R>)
         d.calc.cells_changed(&mut wb, &changed);
     }
     controls::sync_linked_values(&mut wb);
+    // PivotTables with Refresh on edit follow their (recalculated) source, then whatever reads
+    // their reports is recalculated. One pass: a report feeding another such report's source
+    // updates that one on the next edit.
+    if let Some(report_cells) = crate::pivot::auto_refresh(&d.wb, &mut wb) {
+        if report_cells.is_empty() {
+            d.calc.recalc_all(&mut wb);
+        } else {
+            d.calc.cells_changed(&mut wb, &report_cells);
+        }
+    }
     if let Some(t0) = t0 {
         eprintln!("commit: + recalc {:?}", since(t0));
     }

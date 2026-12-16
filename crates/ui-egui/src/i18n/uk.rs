@@ -4,6 +4,7 @@
 /// Returns the Ukrainian translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Refresh on edit" => "Оновлювати під час змін",
         "Linear Trend" => "Лінійне наближення",
         "Growth Trend" => "Експоненційне наближення",
         "Diagram" => "Схема",

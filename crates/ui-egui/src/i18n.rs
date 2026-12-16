@@ -630,6 +630,17 @@ mod tests {
     }
 
     #[test]
+    fn wave_two_labels_are_translated_in_every_catalog() {
+        for key in ["Refresh on edit"] {
+            assert_eq!(Language::En.tr(key), key);
+            for language in Language::ALL.into_iter().filter(|l| *l != Language::En) {
+                let shown = language.translated(key).unwrap_or_else(|| panic!("{}: no row for {key:?}", language.code()));
+                assert!(!shown.trim().is_empty() && shown != key && !shown.contains('?'), "{}: bad translation for {key:?}", language.code());
+            }
+        }
+    }
+
+    #[test]
     fn fill_puts_each_value_in_once() {
         // A value holding a placeholder (a macro named `{steps}`) is shown as it is.
         assert_eq!(fill("Ran macro “{name}” ({steps} steps)", &[("name", "{steps}"), ("steps", "3")]), "Ran macro “{steps}” (3 steps)");

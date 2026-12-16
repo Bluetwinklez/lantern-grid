@@ -219,7 +219,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "PivotTable Options",
             ["PivotTable Analyze", "PivotTable"],
             None,
-            "{pivot?, enableShowDetails?: bool (Data › Enable show details: off, Show Details and double-clicking a value cell list no records)} → {enableShowDetails}",
+            "{pivot?, enableShowDetails?: bool (Data › Enable show details: off, Show Details and double-clicking a value cell list no records), autoRefresh?: bool (Data › Refresh on edit: the report refreshes whenever its source data changes; turning it on refreshes now), replace?} → {enableShowDetails, autoRefresh}",
             has_doc,
             options
         ),

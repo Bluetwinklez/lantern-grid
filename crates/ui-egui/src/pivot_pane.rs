@@ -193,6 +193,11 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
                 .response
                 .accessible_name(lang.tr("Report Layout"));
         });
+        // PivotTable Options › Refresh on edit: the report follows every change to its source.
+        let mut auto_refresh = info["autoRefresh"].as_bool().unwrap_or(false);
+        if ui.checkbox(&mut auto_refresh, lang.tr("Refresh on edit")).changed() {
+            app.run_or_alert("pivot.options", json!({"pivot": name, "autoRefresh": auto_refresh}));
+        }
         let _: Option<Json> = None;
     });
 }

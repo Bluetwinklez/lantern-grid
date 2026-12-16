@@ -368,6 +368,71 @@ pub fn refresh(wb: &mut Workbook, sheet: usize, idx: usize, replace: bool) -> Re
     Ok(area)
 }
 
+/// Refreshes every PivotTable with Refresh on edit (`auto_refresh`) whose source cells differ
+/// between `old` (the workbook before an edit) and `wb` (after it, recalculated). Returns `None`
+/// when no report was refreshed, else the cells the refreshed reports cleared or wrote, so their
+/// dependents can be recalculated. A report that can't be refreshed (it no longer fits, its sheet
+/// is protected, it would overwrite data) keeps its last output, as it would without the option.
+pub fn auto_refresh(old: &Workbook, wb: &mut Workbook) -> Option<Vec<(usize, CellRef)>> {
+    let mut targets: Vec<(usize, usize)> = Vec::new();
+    // Changed cells per source sheet, computed once however many pivots read that sheet.
+    let mut diffs: HashMap<usize, Vec<CellRef>> = HashMap::new();
+    for (si, sh) in wb.sheets.iter().enumerate() {
+        for (pi, pt) in sh.pivots.iter().enumerate() {
+            if !pt.auto_refresh {
+                continue;
+            }
+            let Ok((ssi, range)) = resolve_source(wb, &pt.source, si) else { continue };
+            let changed = diffs.entry(ssi).or_insert_with(|| changed_cells(old, wb, ssi));
+            if changed.iter().any(|c| range.contains(*c)) {
+                targets.push((si, pi));
+            }
+        }
+    }
+    if targets.is_empty() {
+        return None;
+    }
+    let mut keys: Vec<(usize, CellRef)> = Vec::new();
+    let mut refreshed = false;
+    for (si, pi) in targets {
+        let before = wb.sheet(si).and_then(|sh| sh.pivots.get(pi)).and_then(|pt| pt.last_range);
+        let Ok(area) = refresh(wb, si, pi, false) else { continue };
+        refreshed = true;
+        for r in before.into_iter().chain(std::iter::once(area)) {
+            if keys.len() as u64 + r.count() > AUTO_REFRESH_KEYS {
+                // Too many to list: an empty list with `Some` asks for a full recalculation.
+                return Some(Vec::new());
+            }
+            for row in r.start.row..=r.end.row {
+                for col in r.start.col..=r.end.col {
+                    keys.push((si, CellRef::new(row, col)));
+                }
+            }
+        }
+    }
+    if !refreshed {
+        return None;
+    }
+    keys.sort_unstable();
+    keys.dedup();
+    Some(keys)
+}
+
+/// Most report cells listed for recalculation after automatic refreshes; past it, everything is
+/// recalculated.
+const AUTO_REFRESH_KEYS: u64 = 200_000;
+
+/// Cells of sheet `si` of `wb` that differ from the same-named sheet of `old` (every cell of a
+/// sheet `old` doesn't have).
+fn changed_cells(old: &Workbook, wb: &Workbook, si: usize) -> Vec<CellRef> {
+    let Some(after) = wb.sheets.get(si) else { return Vec::new() };
+    match old.sheet_index(&after.name).and_then(|i| old.sheets.get(i)) {
+        Some(before) if std::sync::Arc::ptr_eq(before, after) => Vec::new(),
+        Some(before) => before.cells.diff(&after.cells),
+        None => after.cells.iter().map(|(c, _)| c).collect(),
+    }
+}
+
 /// The value cells of a PivotTable's report, for GETPIVOTDATA when a refresh did not set the
 /// index (a workbook just opened from XLSX). The positions must describe the report as it is
 /// stored on the sheet, not as the current source would render it: the source is recomputed only

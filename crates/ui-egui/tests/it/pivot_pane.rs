@@ -106,3 +106,38 @@ fn the_field_list_scrollbar_sits_at_the_pane_edge() {
         .expect("the field list draws a scrollbar");
     assert!(bar.right() > 1200.0 - 20.0, "the scrollbar {bar:?} sits at the pane's right edge, not beside the field names ({first:?})");
 }
+
+#[test]
+fn refresh_on_edit_checkbox_keeps_the_report_in_step_with_its_source() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut session = Session::new();
+    session.new_workbook();
+    session.execute("range.setValues", json!({"range": "A1", "values": [["Region", "Sales"], ["East", 100], ["West", 80]]})).unwrap();
+    session
+        .execute("insert.pivotTable", json!({"source": "Sheet1!A1:B3", "destination": "Sheet1!D3", "rows": ["Region"], "values": ["Sales"]}))
+        .unwrap();
+    session.execute("selection.set", json!({"cell": "D3"})).unwrap();
+    let mut h = egui_kittest::Harness::builder()
+        .with_context_setup(lantern_grid_ui_egui::framework::install_headless)
+        .with_size(vec2(1200.0, 900.0))
+        .build_ui_state(
+            |ui, app: &mut SheetApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            SheetApp::new(session, Default::default()),
+        );
+    h.run_steps(4);
+    let auto = |h: &egui_kittest::Harness<'_, SheetApp>| h.state().session.active().unwrap().wb.active().unwrap().pivots[0].auto_refresh;
+    assert!(!auto(&h));
+    h.get_by_label("Refresh on edit").click();
+    h.run_steps(4);
+    assert!(auto(&h), "the checkbox turns Refresh on edit on");
+    assert!(h.state().message.is_none());
+    // A source edit now updates the report's grand total (E6: East, West, Grand Total).
+    h.state_mut().session.execute("range.setValues", json!({"range": "B2", "values": [[150]]})).unwrap();
+    h.run_steps(2);
+    let total = h.state().session.active().unwrap().wb.active().unwrap().value(lantern_grid_engine::core::CellRef::parse("E6").unwrap());
+    assert_eq!(total, lantern_grid_engine::core::Value::Number(230.0));
+}

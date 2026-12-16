@@ -292,24 +292,42 @@ const SHOW_DETAILS_OFF: &str = "Show Details is turned off for this PivotTable."
 /// PivotTable Options: Enable show details (Data). Changes only the option; the report is not
 /// refreshed. Without params it returns the current setting.
 pub(super) fn options(s: &mut Session, p: &Json) -> Result<Json> {
+    const C: &str = "pivot.options";
     let (si, pi) = find_pivot(s, p)?;
-    let enable = bool_param(p, "enableShowDetails");
-    if p.get("enableShowDetails").is_some_and(|v| !v.is_null()) && enable.is_none() {
-        return Err(bad("pivot.options", "`enableShowDetails` must be true or false"));
-    }
-    let current = |s: &Session| -> Result<Json> {
-        let pt = s.doc()?.wb.sheet(si).and_then(|sh| sh.pivots.get(pi)).ok_or_else(|| other("There's no such PivotTable."))?;
-        Ok(json!({"enableShowDetails": pt.enable_show_details}))
+    let flag = |key: &str| -> Result<Option<bool>> {
+        let v = bool_param(p, key);
+        if p.get(key).is_some_and(|x| !x.is_null()) && v.is_none() {
+            return Err(bad(C, format!("`{key}` must be true or false")));
+        }
+        Ok(v)
     };
-    let Some(on) = enable else { return current(s) };
-    if current(s)?["enableShowDetails"] == json!(on) {
-        return current(s);
+    let enable = flag("enableShowDetails")?;
+    let auto = flag("autoRefresh")?;
+    let current = |s: &Session| -> Result<(bool, bool)> {
+        let pt = s.doc()?.wb.sheet(si).and_then(|sh| sh.pivots.get(pi)).ok_or_else(|| other("There's no such PivotTable."))?;
+        Ok((pt.enable_show_details, pt.auto_refresh))
+    };
+    let report = |(e, a): (bool, bool)| json!({"enableShowDetails": e, "autoRefresh": a});
+    let now = current(s)?;
+    let want = (enable.unwrap_or(now.0), auto.unwrap_or(now.1));
+    // Nothing to change (or nothing asked): no undo step.
+    if want == now {
+        return Ok(report(now));
     }
+    // Turning Refresh on edit on brings the report up to date with its source in the same step.
+    let refresh_now = auto == Some(true) && !now.1;
+    let replace = bool_param(p, "replace").unwrap_or(false);
     edit(s, |cx| {
         let pt = cx.sheet_mut(si)?.pivots.get_mut(pi).ok_or_else(|| other("There's no such PivotTable."))?;
-        pt.enable_show_details = on;
-        Ok(json!({"enableShowDetails": on}))
-    })
+        pt.enable_show_details = want.0;
+        pt.auto_refresh = want.1;
+        if refresh_now {
+            pv::refresh(&mut cx.wb, si, pi, replace).map_err(other)?;
+            cx.structural = true;
+        }
+        Ok(())
+    })?;
+    Ok(report(want))
 }
 
 pub(super) fn summarize_table(s: &mut Session, p: &Json) -> Result<Json> {
@@ -362,5 +380,6 @@ pub(super) fn pivot_json(wb: &Workbook, si: usize, pt: &PivotTable) -> Json {
         "valuesOnRows": pt.values_on_rows,
         "valuesPosition": pt.values_position,
         "enableShowDetails": pt.enable_show_details,
+        "autoRefresh": pt.auto_refresh,
     })
 }

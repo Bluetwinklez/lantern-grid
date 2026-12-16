@@ -71,6 +71,10 @@ const EXT_X14_TABLE: &str = "{962EF5D1-5CA2-4c93-8EF4-DBF5C05439D2}";
 /// (`EnabledSubtotalsDefault`) when its fields override it.
 const EXT_XPDL_TABLE: &str = "{747A6164-185A-40DC-8AA5-F01512510D54}";
 const NS_XPDL: &str = "http://schemas.microsoft.com/office/spreadsheetml/2016/pivotdefaultlayout";
+/// Lantern Grid's own `lg:pivotOptions` extension: settings no standard attribute holds (Refresh
+/// on edit, `autoRefresh`). Other readers skip an extension whose URI they don't know.
+const EXT_LG_TABLE: &str = "{B8C4E0F2-6D1A-4E57-9C3B-2A7F5D8E1C46}";
+const NS_LG: &str = "urn:lantern-grid:spreadsheet:pivot";
 /// The field index of the Values (data) field in pivot areas and `<colFields>` is -2, which
 /// `<reference field>` stores unsigned.
 const VALUES_FIELD: &str = "4294967294";

@@ -139,6 +139,7 @@ fn workbook() -> Workbook {
         data_index: Default::default(),
         values_on_rows: false,
         values_position: None,
+        auto_refresh: false,
     };
     // Pivot 2: table source, date grouping on two levels, show-values-as, multi-select page
     // filter and a hidden-items filter on a column field.
@@ -257,6 +258,33 @@ fn pivots_round_trip() {
     // A second trip is stable.
     let (again, _) = read_xlsx(&write_xlsx(&back).unwrap()).unwrap();
     assert_eq!(&again.sheet(1).unwrap().pivots, read);
+}
+
+/// Refresh on edit has no standard attribute: it travels in Lantern Grid's own pivot extension,
+/// next to the standard ones, and only for the PivotTable that has it on.
+#[test]
+fn refresh_on_edit_round_trips_in_its_own_extension() {
+    let mut wb = workbook();
+    let name = {
+        let report = wb.sheet_mut(1).unwrap();
+        let pt = report.pivots.first_mut().unwrap();
+        pt.auto_refresh = true;
+        pt.name.clone()
+    };
+    let bytes = write_xlsx(&wb).unwrap();
+    let parts = unzip(&bytes);
+    let tables: Vec<String> =
+        (1..=3).map(|n| String::from_utf8(parts.get(&format!("xl/pivotTables/pivotTable{n}.xml")).unwrap().clone()).unwrap()).collect();
+    let marked: Vec<&String> = tables.iter().filter(|t| t.contains("<lg:pivotOptions autoRefresh=\"1\"/>")).collect();
+    assert_eq!(marked.len(), 1, "{tables:?}");
+    // The extension sits in the table's one extension list, which stays well formed.
+    assert_eq!(marked[0].matches("<extLst>").count(), 1, "{}", marked[0]);
+    assert!(xml::parse(marked[0].as_bytes()).is_ok());
+    let (back, report) = read_xlsx(&bytes).unwrap();
+    assert!(report.warnings.iter().all(|w| !w.to_lowercase().contains("pivot")), "{:?}", report.warnings);
+    let read = &back.sheet(1).unwrap().pivots;
+    assert_eq!(read.iter().filter(|p| p.auto_refresh).map(|p| p.name.clone()).collect::<Vec<_>>(), vec![name]);
+    assert_eq!(read, &wb.sheet(1).unwrap().pivots);
 }
 
 #[test]
