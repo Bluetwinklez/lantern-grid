@@ -4,26 +4,26 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use lantern_xlsx::{
-    CellFormula as LanternFormula, CellValue as LanternValue, FormulaKind as LanternFormulaKind, Row as LanternRow, SheetEntry as LanternSheetEntry,
-    SheetKind as LanternSheetKind, SheetPart as LanternSheetPart, Visibility as LanternVisibility,
-};
 use lantern_grid_core::date::{serial_from_ymd, time_fraction};
 use lantern_grid_core::{CellError, CellRef, DateSystem, MAX_COLS, MAX_ROWS, RangeRef, Value};
 use lantern_grid_formula::Expr;
 use lantern_grid_model::{
-    AutoFilter, Cell, CfOperator, CfRule, CfValueKind, Comment, CondFormat, EditRange, ErrorStyle, FilterCriterion, Formula, Hyperlink, LineInfo,
-    NoteBox, NoteCorner, Orientation, PageOrder, PasswordHash, Sheet, SheetProtection, Sparkline, SparklineKind, Style, Table, TableColumn, TotalsFn,
-    Validation, ValidationKind, XmlColumnPr,
+    AutoFilter, Cell, CellPicture, CfOperator, CfRule, CfValueKind, Comment, CondFormat, EditRange, ErrorStyle, FilterCriterion, Formula, Hyperlink,
+    LineInfo, NoteBox, NoteCorner, Orientation, PageOrder, PasswordHash, Sheet, SheetProtection, Sparkline, SparklineKind, Style, StyleId, Table,
+    TableColumn, TotalsFn, Validation, ValidationKind, XmlColumnPr,
+};
+use lantern_xlsx::{
+    CellFormula as LanternFormula, CellValue as LanternValue, FormulaKind as LanternFormulaKind, Row as LanternRow, SheetEntry as LanternSheetEntry,
+    SheetKind as LanternSheetKind, SheetPart as LanternSheetPart, Visibility as LanternVisibility,
 };
 
-use crate::IoError;
 use crate::fmla::{from_file, unwrap_google_sheets};
 use crate::package::{Rel, lantern_error};
 use crate::read::Ctx;
 use crate::styles::read_color;
 use crate::tables::{col_width_to_px, paper_name, pt_to_px};
 use crate::xml::{self, El};
+use crate::{IoError, ReadReport};
 
 mod parts;
 mod rules;
@@ -62,6 +62,26 @@ struct RowState {
     /// The cell being read lost its shared formula to a copy limit: its cached value is kept, even
     /// inside an array range (where a formula's cached values otherwise give way to the spill).
     shared_copy_refused: bool,
+}
+
+/// Row decoding uses only these fields while the package parser holds the worksheet stream.
+/// Warnings, formula positions and the formula budget are published once the rows are accepted.
+struct RowImport<'a> {
+    sst: &'a [Arc<str>],
+    xf_map: &'a [StyleId],
+    date_system: DateSystem,
+    cell_pictures: &'a [Option<Arc<CellPicture>>],
+    known_function: Option<&'a dyn Fn(&str) -> bool>,
+    python: &'a mut crate::python_part::ScriptsIn,
+    report: ReadReport,
+    legacy_formulas: Vec<CellRef>,
+    shared_formula_bytes: u64,
+}
+
+impl RowImport<'_> {
+    fn style(&self, xf: Option<u32>) -> StyleId {
+        xf.and_then(|i| self.xf_map.get(i as usize).copied()).unwrap_or_default()
+    }
 }
 
 /// The known dynamic range `pos` lies in, when it isn't the range's anchor: the cell's cached
@@ -224,18 +244,29 @@ pub fn read_sheet(cx: &mut Ctx<'_>, part: &str, name: &str) -> Result<(Sheet, cr
         part: Some(part.to_string()),
     };
     let prev_warnings = cx.pkg.lantern_mut().warnings().len();
-    let mut remaining_cells = MAX_CELLS.saturating_sub(cx.cells);
-    let mut rows = Vec::new();
-    let sheet_part = cx
+    let remaining_cells = MAX_CELLS.saturating_sub(cx.cells);
+    let mut total_cells = 0u64;
+    let python_usage = cx.python.usage();
+    let mut rows = RowImport {
+        sst: &cx.sst,
+        xf_map: &cx.xf_map,
+        date_system: cx.date_system,
+        cell_pictures: &cx.cell_pictures,
+        known_function: cx.known_function,
+        python: &mut cx.python,
+        report: ReadReport::default(),
+        legacy_formulas: Vec::new(),
+        shared_formula_bytes: cx.shared_formula_bytes,
+    };
+    let parsed = cx
         .pkg
         .lantern_mut()
         .sheet(&entry, |row| {
-            let n = row.cells.len() as u64;
-            if n > remaining_cells {
+            total_cells = total_cells.saturating_add(row.cells.len() as u64);
+            if total_cells > remaining_cells {
                 return Err(lantern_xlsx::Error::TooLarge(format!("the workbook has more than {MAX_CELLS} cells")));
             }
-            remaining_cells -= n;
-            rows.push(row);
+            read_lantern_row(&mut rows, &mut sheet, &mut st, &row);
             Ok(())
         })
         .map_err(|e| match e {
@@ -243,20 +274,34 @@ pub fn read_sheet(cx: &mut Ctx<'_>, part: &str, name: &str) -> Result<(Sheet, cr
                 IoError::Format(format!("sheet \"{name}\" is damaged ({m})"))
             }
             other => lantern_error(other),
-        })?;
-    let total_cells: u64 = rows.iter().map(|r| r.cells.len() as u64).sum();
+        });
+    let sheet_part = match parsed {
+        Ok(part) => part,
+        Err(error) => {
+            rows.python.restore_usage(python_usage);
+            return Err(error);
+        }
+    };
     if sheet_part.dropped_cells > 0 && sheet_part.dropped_cells.saturating_add(total_cells) > crate::xml::MAX_XML_NODES as u64 {
+        rows.python.restore_usage(python_usage);
         cx.warn(format!("sheet \"{name}\" is damaged: more than {} cells", crate::xml::MAX_XML_NODES));
         return Ok((Sheet::new(name), Default::default()));
     }
+    let RowImport { report, legacy_formulas, shared_formula_bytes, .. } = rows;
     let too_many_merges = sheet_part.merges.len() > crate::xml::MAX_XML_NODES;
     if too_many_merges {
         cx.warn(format!("sheet \"{name}\" is damaged: more than {} merge cells", crate::xml::MAX_XML_NODES));
     }
-    for row in &rows {
-        read_lantern_row(cx, &mut sheet, &mut st, row).map_err(lantern_error)?;
+    for warning in report.warnings {
+        cx.warn(warning);
     }
-    charge_cells(cx, sheet_part.dropped_cells)?;
+    if cx.legacy_formulas.is_empty() {
+        cx.legacy_formulas = legacy_formulas;
+    } else {
+        cx.legacy_formulas.extend(legacy_formulas);
+    }
+    cx.shared_formula_bytes = shared_formula_bytes;
+    charge_cells(cx, total_cells.saturating_add(sheet_part.dropped_cells))?;
     let new_warnings: Vec<String> = cx.pkg.lantern_mut().warnings().get(prev_warnings..).unwrap_or_default().to_vec();
     for w in new_warnings {
         cx.warn(w);
@@ -731,7 +776,7 @@ fn charge_cells(cx: &mut Ctx<'_>, n: u64) -> Result<(), IoError> {
     Ok(())
 }
 
-fn read_lantern_row(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, row: &LanternRow) -> Result<(), lantern_xlsx::Error> {
+fn read_lantern_row(cx: &mut RowImport<'_>, sheet: &mut Sheet, st: &mut RowState, row: &LanternRow) {
     let r = row.index;
     let mut info = LineInfo::default();
     if let Some(ht) = row.height {
@@ -750,21 +795,19 @@ fn read_lantern_row(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, row:
         sheet.rows.insert(r, info);
     }
     for c in &row.cells {
-        charge_cells(cx, 1).map_err(|e| lantern_xlsx::Error::TooLarge(e.to_string()))?;
         let pos = CellRef::new(c.at.row, c.at.col);
         read_lantern_cell(cx, sheet, st, c, pos);
     }
-    Ok(())
 }
 
-fn read_lantern_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: &lantern_xlsx::Cell, pos: CellRef) {
+fn read_lantern_cell(cx: &mut RowImport<'_>, sheet: &mut Sheet, st: &mut RowState, c: &lantern_xlsx::Cell, pos: CellRef) {
     let style = cx.style((c.style != 0).then_some(c.style));
     let value = match &c.value {
         LanternValue::Empty => Value::Empty,
         LanternValue::Shared(i) => match cx.sst.get(*i as usize) {
             Some(s) => Value::Text(s.clone()),
             None => {
-                cx.warn("some cells refer to missing shared strings");
+                cx.report.warn("some cells refer to missing shared strings");
                 Value::Empty
             }
         },
@@ -775,13 +818,13 @@ fn read_lantern_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: 
         LanternValue::Date(d) => match parse_iso_datetime(d, cx.date_system) {
             Some(n) => Value::number(n),
             None => {
-                cx.warn("some date cells could not be read");
+                cx.report.warn("some date cells could not be read");
                 Value::Empty
             }
         },
         LanternValue::Number(n) => Value::Number(*n),
         LanternValue::Invalid(_) => {
-            cx.warn("some numeric cells could not be read");
+            cx.report.warn("some numeric cells could not be read");
             Value::Empty
         }
     };
@@ -791,13 +834,13 @@ fn read_lantern_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: 
         }
         let picture = (vm as usize).checked_sub(1).and_then(|n| cx.cell_pictures.get(n)).cloned().flatten();
         if picture.is_none() {
-            cx.warn("some cells have unsupported or missing value metadata; kept their scalar fallback (cell pictures may be missing)");
+            cx.report.warn("some cells have unsupported or missing value metadata; kept their scalar fallback (cell pictures may be missing)");
         }
         picture
     });
     if let Some(picture) = picture {
         if c.formula.is_some() {
-            cx.warn("formula-generated cell pictures were imported as static pictures; their formulas were not retained");
+            cx.report.warn("formula-generated cell pictures were imported as static pictures; their formulas were not retained");
         }
         sheet.set_picture(pos, picture);
         sheet.set_style(pos, style);
@@ -807,7 +850,7 @@ fn read_lantern_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: 
     st.shared_copy_refused = false;
     let formula = c.formula.as_ref().and_then(|f| read_lantern_formula(cx, st, f, pos, dynamic));
     let py = match (&formula, &c.formula) {
-        (Some(fm), Some(f)) => crate::python_part::cell_code(&mut cx.python, fm, &f.text),
+        (Some(fm), Some(f)) => crate::python_part::cell_code(cx.python, fm, &f.text),
         _ => crate::python_part::PyFormula::Not,
     };
     let (formula, py) = match py {
@@ -847,7 +890,7 @@ fn read_lantern_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: 
     sheet.cells.set(pos, Cell { value, formula: formula.map(Arc::new), style, py });
 }
 
-fn read_lantern_formula(cx: &mut Ctx<'_>, st: &mut RowState, f: &LanternFormula, pos: CellRef, dynamic: bool) -> Option<Formula> {
+fn read_lantern_formula(cx: &mut RowImport<'_>, st: &mut RowState, f: &LanternFormula, pos: CellRef, dynamic: bool) -> Option<Formula> {
     let mut unwrapped = false;
     let fm = read_lantern_formula_text(cx, st, f, pos, dynamic, &mut unwrapped)?;
     let dynamic = dynamic || unwrapped;
@@ -855,7 +898,7 @@ fn read_lantern_formula(cx: &mut Ctx<'_>, st: &mut RowState, f: &LanternFormula,
 }
 
 fn read_lantern_formula_text(
-    cx: &mut Ctx<'_>,
+    cx: &mut RowImport<'_>,
     st: &mut RowState,
     f: &LanternFormula,
     pos: CellRef,
@@ -880,14 +923,14 @@ fn read_lantern_formula_text(
                 Some(Formula::new(text))
             } else {
                 let Some(sh) = st.shared.get(&si) else {
-                    cx.warn("a shared formula refers to a missing master cell; kept the cached value");
+                    cx.report.warn("a shared formula refers to a missing master cell; kept the cached value");
                     return None;
                 };
                 if sh.expr.is_none()
                     && sh.text.len() > lantern_grid_formula::MAX_FORMULA_LEN
                     && sh.text.chars().count() > lantern_grid_formula::MAX_FORMULA_LEN
                 {
-                    cx.warn(format!(
+                    cx.report.warn(format!(
                         "a shared formula is longer than {} characters; kept the cached values of the cells that share it",
                         lantern_grid_formula::MAX_FORMULA_LEN
                     ));
@@ -895,7 +938,7 @@ fn read_lantern_formula_text(
                     return None;
                 }
                 if !charge(&mut cx.shared_formula_bytes, extra_shared_cost(sh.cost), MAX_SHARED_FORMULA_BYTES) {
-                    cx.warn("shared formulas expand to too much data; kept the cached values of the remaining cells that share them");
+                    cx.report.warn("shared formulas expand to too much data; kept the cached values of the remaining cells that share them");
                     st.shared_copy_refused = true;
                     return None;
                 }
@@ -925,7 +968,7 @@ fn read_lantern_formula_text(
             Some(fm)
         }
         LanternFormulaKind::DataTable => {
-            cx.warn("what-if data tables are not supported; kept their values");
+            cx.report.warn("what-if data tables are not supported; kept their values");
             None
         }
         LanternFormulaKind::Normal => {
@@ -1142,6 +1185,21 @@ mod tests {
         assert!(matches!(read_sheet(&mut cx, "xl/worksheets/sheet1.xml", "Data"), Err(IoError::TooLarge(_))));
     }
 
+    #[test]
+    fn a_refused_row_stream_does_not_publish_partial_row_state() {
+        let rows = r#"<sheetData>
+            <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><f>1+1</f><v>2</v></c></row>
+            <row r="2"><c r="A2"><v>3</v></c></row>
+        </sheetData>"#;
+        let bytes = crate::tests::minimal(rows, &[], "", "");
+        let mut cx = ctx(crate::package::Package::open(&bytes).unwrap());
+        cx.cells = MAX_CELLS - 2;
+        assert!(matches!(read_sheet(&mut cx, "xl/worksheets/sheet1.xml", "Data"), Err(IoError::TooLarge(_))));
+        assert!(cx.report.warnings.is_empty());
+        assert!(cx.legacy_formulas.is_empty());
+        assert_eq!(cx.cells, MAX_CELLS - 2);
+    }
+
     /// #2159: the cells of a row dropped for its row number still count against the cap, so a
     /// part read for many sheets can't parse cells uncounted.
     #[test]
@@ -1155,6 +1213,28 @@ mod tests {
         assert_eq!(cx.cells, 3);
         cx.cells = MAX_CELLS - 2;
         assert!(matches!(read_sheet(&mut cx, "xl/worksheets/sheet1.xml", "Data"), Err(IoError::TooLarge(_))));
+    }
+
+    #[test]
+    fn streamed_rows_keep_cached_values_and_shared_formulas_across_bands() {
+        let rows = r#"<sheetData>
+            <row r="64" ht="30" customHeight="1"><c r="A64"><v>4</v></c>
+                <c r="B64"><f t="shared" ref="B64:B65" si="0">A64+1</f><v>51</v></c></row>
+            <row r="65" hidden="1"><c r="A65"><v>9</v></c>
+                <c r="B65"><f t="shared" si="0"/><v>92</v></c></row>
+        </sheetData>"#;
+        let bytes = crate::tests::minimal(rows, &[], "", "");
+        let mut cx = ctx(crate::package::Package::open(&bytes).unwrap());
+        let (sheet, _) = read_sheet(&mut cx, "xl/worksheets/sheet1.xml", "Data").unwrap();
+        let master = CellRef::parse("B64").unwrap();
+        let dependent = CellRef::parse("B65").unwrap();
+        assert_eq!(sheet.value(master), Value::Number(51.0));
+        assert_eq!(sheet.value(dependent), Value::Number(92.0));
+        assert_eq!(sheet.cell(dependent).unwrap().input_text(), "=A65+1");
+        assert_eq!(sheet.rows.get(&63).unwrap().size, Some(pt_to_px(30.0)));
+        assert!(sheet.rows.get(&64).unwrap().hidden);
+        assert_eq!(cx.legacy_formulas, [master, dependent]);
+        assert_eq!(cx.cells, 4);
     }
 
     #[test]

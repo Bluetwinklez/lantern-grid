@@ -5,6 +5,7 @@
 /// Returns the German translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Generate GETPIVOTDATA" => "GETPIVOTDATA erzeugen",
         "Refresh on edit" => "Bei Bearbeitung aktualisieren",
         "Linear Trend" => "Linearer Trend",
         "Growth Trend" => "Exponentieller Trend",

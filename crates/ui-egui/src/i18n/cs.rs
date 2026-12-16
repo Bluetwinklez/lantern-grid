@@ -4,6 +4,7 @@
 /// Returns the Czech translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Generate GETPIVOTDATA" => "Generovat GETPIVOTDATA",
         "Refresh on edit" => "Aktualizovat při úpravě",
         "Linear Trend" => "Lineární trend",
         "Growth Trend" => "Exponenciální trend",

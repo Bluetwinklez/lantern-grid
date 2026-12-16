@@ -331,6 +331,13 @@ impl EditState {
         self.point.is_some_and(|(start, end)| end == self.byte_caret() && self.text.get(start..end).is_some())
     }
 
+    /// A range operator needs a cell reference even when the endpoint is inside a PivotTable.
+    pub(crate) fn pointing_at_range_end(&self) -> bool {
+        let caret = self.byte_caret();
+        let start = self.point.filter(|(_, end)| *end == caret).map_or(caret, |(start, _)| start);
+        self.text.get(..start).is_some_and(|before| before.trim_end().ends_with(':'))
+    }
+
     /// Inserts (or replaces the last pointed) reference text at the caret.
     pub fn insert_ref(&mut self, r: &str) {
         let caret_b = self.byte_caret();

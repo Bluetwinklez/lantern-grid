@@ -186,6 +186,24 @@ fn click_chart(h: &mut egui_kittest::Harness<'static, SheetApp>, id: u32) {
 }
 
 #[test]
+fn the_accessible_grid_tracks_the_selected_cell() {
+    use egui::accesskit::Role;
+
+    let mut s = blank();
+    s.execute("range.setValues", json!({"range": "A1", "values": [["First", "Second"]]})).unwrap();
+    let mut h = harness(s);
+    crate::support::wait_for_file_work(&mut h);
+    let grid = h.get_by_role_and_label(Role::Grid, "Sheet1");
+    assert_eq!(grid.accesskit_node().row_count(), Some(lantern_grid_engine::core::MAX_ROWS as usize));
+    assert_eq!(h.get_by_role_and_label(Role::GridCell, "A1").accesskit_node().value(), Some("First"));
+    click_cell(&mut h, "A1");
+    key(&mut h, Key::ArrowRight, Modifiers::NONE);
+    crate::support::wait_for_file_work(&mut h);
+    assert_eq!(h.get_by_role_and_label(Role::GridCell, "B1").accesskit_node().value(), Some("Second"));
+    assert!(h.query_by_role_and_label(Role::GridCell, "A1").is_none());
+}
+
+#[test]
 fn keyboard_navigation_does_not_replay_the_last_pointer_click() {
     let mut h = harness(blank());
     click_cell(&mut h, "B2");
@@ -408,6 +426,34 @@ fn find_message_blocks_workbook_undo_and_redo() {
     key(&mut h, Key::Y, Modifiers::COMMAND);
     assert_eq!(value(&h, "A1"), Value::from("second"), "Redo works again after dismissing the message");
 }
+#[test]
+fn pointing_at_a_pivot_value_uses_getpivotdata_when_enabled() {
+    let mut s = blank();
+    s.execute("range.setValues", json!({"range": "A1", "values": [["Region", "Sales"], ["E\"ast", 100], ["West", 80]]})).unwrap();
+    s.execute("insert.pivotTable", json!({"source": "Sheet1!A1:B3", "destination": "Sheet1!D3", "rows": ["Region"], "values": ["Sales"]})).unwrap();
+    s.execute("selection.set", json!({"cell": "H1"})).unwrap();
+    let mut h = harness(s);
+    crate::support::wait_for_file_work(&mut h);
+    let draft = |h: &egui_kittest::Harness<'static, SheetApp>| h.state().editor.as_ref().unwrap().text.clone();
+    text(&mut h, "=");
+    click_cell(&mut h, "E4");
+    assert_eq!(draft(&h), "=E4");
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert_eq!(h.state_mut().run("options.generateGetPivotData", json!({"on": true})).unwrap()["on"], true);
+    text(&mut h, "=SUM(E3:");
+    click_cell(&mut h, "E4");
+    assert_eq!(draft(&h), "=SUM(E3:E4");
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    text(&mut h, "=2*");
+    click_cell(&mut h, "D4");
+    assert_eq!(draft(&h), "=2*D4");
+    click_cell(&mut h, "E4");
+    assert_eq!(draft(&h), r#"=2*GETPIVOTDATA("Sum of Sales",$D$3,"Region","E""ast")"#);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    crate::support::wait_for_file_work(&mut h);
+    assert_eq!(value(&h, "H1"), Value::Number(200.0));
+}
+
 #[test]
 fn shift_arrows_in_point_mode_extend_from_the_pointed_cell() {
     let mut s = blank();

@@ -291,6 +291,10 @@ impl SheetApp {
                 self.ui.autocomplete = p.get("on").and_then(Json::as_bool).unwrap_or(!self.ui.autocomplete);
                 Ok(json!({"on": self.ui.autocomplete}))
             }
+            "options.generateGetPivotData" => {
+                self.ui.generate_get_pivot_data = p.get("on").and_then(Json::as_bool).unwrap_or(!self.ui.generate_get_pivot_data);
+                Ok(json!({"on": self.ui.generate_get_pivot_data}))
+            }
             "options.highlightActiveRow" => {
                 self.ui.highlight_active_row = p.get("on").and_then(Json::as_bool).unwrap_or(!self.ui.highlight_active_row);
                 Ok(json!({"on": self.ui.highlight_active_row}))

@@ -879,6 +879,33 @@ fn calculated_field_errors() {
 }
 
 #[test]
+fn point_formula_reads_the_clicked_item_or_total_from_another_sheet() {
+    let mut s = sales();
+    s.execute("insert.pivotTable", json!({"rows": ["Region"], "columns": ["Product"], "values": ["Sales"]})).unwrap();
+    s.execute("sheet.rename", json!({"name": "Quarter's Report"})).unwrap();
+    let wb = &s.doc().unwrap().wb;
+    let report = wb.active_sheet();
+    let source = wb.sheet_index("Sheet1").unwrap();
+    let pointed = |cell: &str| crate::calc::pivot_data_expression(wb, report, CellRef::parse(cell).unwrap(), source);
+    assert!(pointed("A3").is_none());
+    let formulas: Vec<_> = ["B4", "E8"]
+        .into_iter()
+        .map(|cell| {
+            let picked = CellRef::parse(cell).unwrap();
+            let formula = crate::formula::print(&pointed(cell).unwrap());
+            assert!(formula.contains("'Quarter''s Report'!$A$3"), "{formula}");
+            (format!("={formula}"), wb.active().unwrap().value(picked))
+        })
+        .collect();
+    s.execute("sheet.activate", json!({"sheet": "Sheet1"})).unwrap();
+    for (cell, (input, expected)) in ["K1", "K2"].into_iter().zip(formulas) {
+        assert!(matches!(expected, Value::Number(_)));
+        s.execute("cell.set", json!({"cell": cell, "input": input})).unwrap();
+        assert_eq!(val(&s, cell), expected);
+    }
+}
+
+#[test]
 fn getpivotdata_reads_the_report() {
     let mut s = sales();
     s.execute("insert.pivotTable", json!({"rows": ["Region"], "columns": ["Product"], "values": ["Sales"]})).unwrap();

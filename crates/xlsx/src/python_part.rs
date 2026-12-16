@@ -56,6 +56,15 @@ pub struct ScriptsIn {
 }
 
 impl ScriptsIn {
+    /// Usage can be restored when worksheet parsing discards all of its decoded rows.
+    pub(crate) fn usage(&self) -> (usize, usize) {
+        (self.budget, self.missing)
+    }
+
+    pub(crate) fn restore_usage(&mut self, usage: (usize, usize)) {
+        (self.budget, self.missing) = usage;
+    }
+
     /// The warning for the Python cells that kept only their value, if any.
     pub fn warning(&self) -> Option<String> {
         (self.missing > 0).then(|| {

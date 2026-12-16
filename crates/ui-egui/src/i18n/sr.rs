@@ -4,6 +4,7 @@
 /// Returns the Serbian translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Generate GETPIVOTDATA" => "Generiši GETPIVOTDATA",
         "Refresh on edit" => "Osveži pri izmeni",
         "Linear Trend" => "Linearni trend",
         "Growth Trend" => "Eksponencijalni trend",

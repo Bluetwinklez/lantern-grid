@@ -498,14 +498,22 @@ fn handle_press(app: &mut SheetApp, input: &InteractionInput<'_>) {
         let range = RangeRef::new(anchor, c);
         let text = if range.is_single() { c.a1() } else { range.a1() };
         let sheet_name = (ed.sheet != wb.active_sheet()).then(|| sh.name.clone());
-        let r = match sheet_name {
+        let reference = match sheet_name {
             Some(n) => format!("{}!{text}", lantern_grid_engine::formula::quote_sheet(&n)),
             None => text,
         };
-        if mods.command && !mods.shift {
-            ed.append_ref(&r);
+        let generated = if app.ui.generate_get_pivot_data && primary_clicked && !mods.any() && !ed.pointing_at_range_end() {
+            lantern_grid_engine::calc::pivot_data_expression(wb, wb.active_sheet(), c, ed.sheet).and_then(|expr| {
+                lantern_grid_engine::formula::print_input(&expr, ed.locale, |name| wb.name(name, ed.sheet).is_some() || wb.table(name).is_some()).ok()
+            })
         } else {
-            ed.insert_ref(&r);
+            None
+        };
+        let r = generated.as_deref().unwrap_or(&reference);
+        if mods.command && !mods.shift {
+            ed.append_ref(r);
+        } else {
+            ed.insert_ref(r);
         }
         ed.request_focus = true;
         ed.point_cell = Some(c);

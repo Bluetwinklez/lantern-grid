@@ -12,6 +12,7 @@ mod spill_index;
 mod trimrange;
 
 pub use eval::{Area, SPECIAL_FUNCTIONS, is_known_function};
+pub use pivotdata::pivot_data_expression;
 pub use precision::DisplayedPrecision;
 pub use recalc::{Bounded, Calc, Key, evaluate, evaluate_bounded, evaluate_expr, now_serial};
 

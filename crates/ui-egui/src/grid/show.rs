@@ -165,6 +165,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
         *v = view;
     }
     app.grid.cells_rect = Some(geo.mirror_rect(geo.cells));
+    report_accessible_grid(&resp, &geo, &wb, sh, sel.active);
     // The selection outline glides to a new selection. It stays on its cells when Animations is
     // off, when egui's animations are (the headless harness), and while a screenshot is on its way.
     // A mouse button held down (a click or a drag selecting cells) moves it at once, as in Excel:
@@ -250,6 +251,47 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
     if animate_copy && ui.input(|input| input.focused) && copy_outline_visible(app, &geo, sh, &quads) {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
     }
+}
+
+fn report_accessible_grid(resp: &egui::Response, geo: &Geo, wb: &Workbook, sh: &Sheet, active: lantern_grid_engine::core::CellRef) {
+    use egui::accesskit::{Rect as AccessibleRect, Role};
+
+    resp.widget_info(|| egui::WidgetInfo::labeled(Role::Grid, resp.enabled(), &sh.name));
+    let row = resp.id.with(("active_row", active.row));
+    let cell = row.with(active.col);
+    if resp
+        .ctx
+        .accesskit_node_builder(resp.id, |node| {
+            node.set_row_count(MAX_ROWS as usize);
+            node.set_column_count(MAX_COLS as usize);
+            node.set_active_descendant(cell.accesskit_id());
+        })
+        .is_none()
+    {
+        return;
+    }
+    resp.ctx.register_accesskit_parent(row, resp.id);
+    resp.ctx.accesskit_node_builder(row, |node| {
+        node.set_role(Role::Row);
+        node.set_row_index(active.row as usize);
+    });
+    let bounds = geo.mirror_rect(geo.cell_rect(sh, active).intersect(geo.cells));
+    resp.ctx.register_accesskit_parent(cell, row);
+    resp.ctx.accesskit_node_builder(cell, |node| {
+        node.set_role(Role::GridCell);
+        node.set_label(active.a1());
+        node.set_value(lantern_grid_engine::display::cell_text(wb, sh, active));
+        node.set_column_index(active.col as usize);
+        node.set_selected(true);
+        if bounds.is_positive() {
+            node.set_bounds(AccessibleRect {
+                x0: bounds.left().into(),
+                y0: bounds.top().into(),
+                x1: bounds.right().into(),
+                y1: bounds.bottom().into(),
+            });
+        }
+    });
 }
 
 /// The vertical scroll bar's width: none when the workbook hides it (File › Options ›

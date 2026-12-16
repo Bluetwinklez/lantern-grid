@@ -631,7 +631,7 @@ mod tests {
 
     #[test]
     fn wave_two_labels_are_translated_in_every_catalog() {
-        for key in ["Refresh on edit"] {
+        for key in ["Refresh on edit", "Generate GETPIVOTDATA"] {
             assert_eq!(Language::En.tr(key), key);
             for language in Language::ALL.into_iter().filter(|l| *l != Language::En) {
                 let shown = language.translated(key).unwrap_or_else(|| panic!("{}: no row for {key:?}", language.code()));

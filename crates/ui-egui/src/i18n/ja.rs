@@ -463,6 +463,7 @@ pub(super) const CORE: &[(&str, &str)] = &[
 
 /// English label → Japanese for the dialog, message, Backstage and menu strings beyond [`CORE`].
 pub(super) const DIALOGS: &[(&str, &str)] = &[
+    ("Generate GETPIVOTDATA", "GETPIVOTDATA を生成"),
     ("Refresh on edit", "編集時に更新"),
     ("OK", "OK"),
     ("Cancel", "キャンセル"),

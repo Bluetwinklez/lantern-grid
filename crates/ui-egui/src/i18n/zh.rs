@@ -4,6 +4,7 @@
 /// Returns the Chinese translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Generate GETPIVOTDATA" => "生成 GETPIVOTDATA",
         "Refresh on edit" => "编辑时刷新",
         "Linear Trend" => "线性趋势",
         "Growth Trend" => "等比趋势",

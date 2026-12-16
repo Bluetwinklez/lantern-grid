@@ -4,6 +4,7 @@
 /// Returns the Korean translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Generate GETPIVOTDATA" => "GETPIVOTDATA 생성",
         "Refresh on edit" => "편집 시 새로 고침",
         "Linear Trend" => "선형 추세",
         "Growth Trend" => "지수 추세",

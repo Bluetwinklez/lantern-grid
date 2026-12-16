@@ -6,8 +6,8 @@
 //! result is read from the report cell the sheet shows.
 
 use lantern_grid_core::{CellError, CellRef, Value};
-use lantern_grid_formula::Expr;
-use lantern_grid_model::{PIVOT_INDEXER, PivotDataCell, PivotItemRef, PivotLookup, PivotTable};
+use lantern_grid_formula::{Anchor, Expr, RefKind, Reference, SheetSel};
+use lantern_grid_model::{PIVOT_INDEXER, PivotDataCell, PivotItemRef, PivotLookup, PivotTable, Workbook};
 
 use crate::eval::{Ev, Evaluator};
 
@@ -72,6 +72,62 @@ fn find<'a>(cells: &'a PivotLookup, data_field: &str, pairs: &[(String, Value)])
         .or_else(|| all.iter().find(|cell| cell_matches(cell, data_field, pairs, false)))
 }
 
+fn report_index<'a>(wb: &Workbook, sheet: usize, pt: &'a PivotTable) -> &'a PivotLookup {
+    if pt.data_index.cells().is_none()
+        && let Some(build) = PIVOT_INDEXER.get()
+        && let Ok(cells) = build(wb, sheet, pt)
+    {
+        pt.data_index.set_cells(cells);
+    }
+    &pt.data_index
+}
+
+/// An expression that identifies the clicked report value, if its field and items are unambiguous.
+pub fn pivot_data_expression(wb: &Workbook, sheet: usize, at: CellRef, formula_sheet: usize) -> Option<Expr> {
+    let sh = wb.sheet(sheet)?;
+    let (pt, report) = sh.pivots.iter().find_map(|p| p.last_range.filter(|r| r.contains(at)).map(|r| (p, r)))?;
+    let index = report_index(wb, sheet, pt);
+    let cell = index.cells()?.iter().find(|c| c.row == at.row - report.start.row && c.col == at.col - report.start.col)?;
+    if cell.items.len() > MAX_PAIRS {
+        return None;
+    }
+    let mut pairs: Vec<(String, Value)> = Vec::with_capacity(cell.items.len());
+    let mut args = vec![
+        Expr::Text(cell.data_field.as_str().into()),
+        Expr::Ref(Reference {
+            sheet: if sheet == formula_sheet { SheetSel::Current } else { SheetSel::Named(sh.name.clone()) },
+            kind: RefKind::Cell(Anchor { row: report.start.row, col: report.start.col, row_abs: true, col_abs: true }),
+        }),
+    ];
+    for item in &cell.items {
+        if !is_axis_field(pt, &item.field) || pairs.iter().any(|(field, _)| same_text(field, &item.field)) {
+            return None;
+        }
+        let (value, expr) = point_item(item);
+        pairs.push((item.field.clone(), value));
+        args.extend([Expr::Text(item.field.as_str().into()), expr]);
+    }
+    // Case-insensitive text keys and duplicate value captions can resolve to another cell.
+    let resolved = find(index, &cell.data_field, &pairs)?;
+    std::ptr::eq(resolved, cell).then(|| Expr::Call("GETPIVOTDATA".into(), args))
+}
+
+fn point_item(item: &PivotItemRef) -> (Value, Expr) {
+    match &item.value {
+        Value::Number(n) if n.is_finite() => {
+            let expr = Expr::Number(*n);
+            // The formula printer can round beyond 15 significant digits. Try the label when
+            // the printed number would no longer match this item by value.
+            if lantern_grid_formula::print(&expr).parse::<f64>().is_ok_and(|printed| printed == *n) {
+                return (Value::Number(*n), expr);
+            }
+        }
+        Value::Bool(b) => return (Value::Bool(*b), Expr::Bool(*b)),
+        _ => {}
+    }
+    (Value::from(item.label.as_str()), Expr::Text(item.label.as_str().into()))
+}
+
 impl Evaluator<'_> {
     pub(crate) fn getpivotdata(&mut self, args: &[Expr]) -> Ev {
         match self.pivot_value(args) {
@@ -132,13 +188,7 @@ impl Evaluator<'_> {
         // that no longer matches its source gets no index at all, so the lookup is #REF! until a
         // refresh — never an index cached from a failed build, because the shared lookup keeps
         // the first one set and undo or reopen could then never rebuild it.
-        if pt.data_index.cells().is_none() {
-            let build = PIVOT_INDEXER.get().ok_or(CellError::Ref)?;
-            if let Ok(cells) = build(wb, area.sheet, pt) {
-                pt.data_index.set_cells(cells);
-            }
-        }
-        let cell = find(&pt.data_index, &data_field, &axis_pairs).ok_or(CellError::Ref)?;
+        let cell = find(report_index(wb, area.sheet, pt), &data_field, &axis_pairs).ok_or(CellError::Ref)?;
         // The value is the one the sheet shows, so the formula and the report cell always agree.
         let report = pt.last_range.ok_or(CellError::Ref)?;
         let at = CellRef::new(report.start.row.saturating_add(cell.row), report.start.col.saturating_add(cell.col));

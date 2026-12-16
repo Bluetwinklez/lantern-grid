@@ -26,6 +26,10 @@ pub(super) fn options(app: &mut SheetApp, ui: &mut Ui) {
     if ui.checkbox(&mut autocomplete, lang.tr("Enable AutoComplete for cell values")).changed() {
         app.run_or_alert("options.autoComplete", json!({"on": autocomplete}));
     }
+    let mut generate = app.ui.generate_get_pivot_data;
+    if ui.checkbox(&mut generate, lang.tr("Generate GETPIVOTDATA")).changed() {
+        app.run_or_alert("options.generateGetPivotData", json!({"on": generate}));
+    }
     ui.add_space(18.0);
     section(ui, lang, "Options|Save");
     let mut autosave = app.ui.autosave;
