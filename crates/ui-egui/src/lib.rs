@@ -300,6 +300,9 @@ pub struct SheetApp {
     /// Set while a font-set change is pending activation: skip this frame's paint, like the
     /// startup `fonts_ready` gate (egui applies new definitions at the next pass).
     fonts_rebind: bool,
+    /// Set when workbook fonts were loaded without gating `ui`: clear `chart_cache` on the next
+    /// frame once egui has activated the new definitions.
+    fonts_chart_cache_dirty: bool,
     /// Han face order the installed fonts were built with; a language switch rebuilds the fonts
     /// only when it changes this (see `theme::HanOrder`).
     fonts_han: Option<theme::HanOrder>,

@@ -13,6 +13,7 @@ impl SheetApp {
         self.fonts_ready = true;
         self.fonts_set = true;
         self.fonts_rebind = false;
+        self.fonts_chart_cache_dirty = false;
         self.fonts_han = Some(theme::HanOrder::of(self.ui.language));
         self.fonts_bound = self.used_fonts();
         self.fonts_seen = self.fonts_key();
@@ -67,8 +68,15 @@ impl SheetApp {
             // A font-set change made last frame is active now.
             self.fonts_rebind = false;
             self.chart_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
-        } else if !defer_font_change && !self.prepared_fonts && fonts::scan_done() {
-            self.rebind_workbook_fonts(ctx);
+        } else {
+            if self.fonts_chart_cache_dirty {
+                // Workbook fonts loaded on the previous frame are active now.
+                self.fonts_chart_cache_dirty = false;
+                self.chart_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+            }
+            if !defer_font_change && !self.prepared_fonts && fonts::scan_done() {
+                self.rebind_workbook_fonts(ctx);
+            }
         }
     }
 
@@ -91,13 +99,16 @@ impl SheetApp {
         // The rebuilt set has no workbook fonts yet: bind them again once it is active.
         self.fonts_bound.clear();
         self.fonts_seen = (0, 0);
+        self.fonts_chart_cache_dirty = false;
         self.fonts_han = Some(theme::HanOrder::of(self.ui.language));
         ctx.request_repaint();
     }
 
-    /// Binds the workbook's installed fonts once the background scan has finished. Adding fonts
-    /// re-applies the font set, which egui activates at the next pass, so skip this frame's paint
-    /// (same one-frame cost as startup). Only when an open workbook changed.
+    /// Binds the workbook's installed fonts once the background scan has finished, only when an
+    /// open workbook changed. Because `self.fonts_ready` is already true, this frame can still
+    /// paint and handle input with the active font set (`theme::cell_family` resolves against the
+    /// active definitions) while egui activates the new definitions on the next pass; skipping
+    /// `ui` here would drop pointer/key input arriving in the same frame as scan completion.
     fn rebind_workbook_fonts(&mut self, ctx: &egui::Context) {
         let seen = self.fonts_key();
         if seen == self.fonts_seen {
@@ -110,7 +121,7 @@ impl SheetApp {
         }
         lantern_ui::fonts::load(ctx, theme::font_definitions_with(self.ui.language, &used));
         self.fonts_bound = used;
-        self.fonts_rebind = true;
+        self.fonts_chart_cache_dirty = true;
         ctx.request_repaint();
     }
 }
