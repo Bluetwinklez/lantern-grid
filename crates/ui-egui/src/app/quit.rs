@@ -84,7 +84,7 @@ impl SheetApp {
                 }
                 // Closing depends on the result in this pass.
                 if self.session.active().is_some_and(|x| x.path.is_none()) {
-                    self.choose_save_as(true);
+                    self.choose_save_as(true, None);
                 } else if let Err(e) = self.run("file.save", json!({})) {
                     self.alert(e);
                 }

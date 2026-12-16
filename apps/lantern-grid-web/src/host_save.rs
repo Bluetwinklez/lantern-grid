@@ -4,7 +4,7 @@
 use lantern_grid_ui_egui::SheetApp;
 
 /// Only these outputs replace the editable workbook in the host.
-const WORKBOOK_EXTS: &[&str] = &["xlsx"];
+const WORKBOOK_EXTS: &[&str] = &["xlsx", lantern_grid_engine::io::NATIVE_EXTENSION];
 
 pub struct SaveMessage<'a> {
     pub name: &'a str,
@@ -45,7 +45,9 @@ mod tests {
     #[test]
     fn save_payload_marks_exports_and_preserves_name_and_bytes() {
         let bytes = [0, 1, 127, 128, 255];
-        for (name, export) in [("finance.xlsx", false), ("finance.XLSX", false), ("finance.pdf", true), ("finance.PDF", true)] {
+        for (name, export) in
+            [("finance.xlsx", false), ("finance.XLSX", false), ("finance.lgrid", false), ("finance.pdf", true), ("finance.PDF", true)]
+        {
             let message = SaveMessage::new(name, &bytes);
             assert_eq!(message.export, export, "{name}");
             assert_eq!(message.name, name);

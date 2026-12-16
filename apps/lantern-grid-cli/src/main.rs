@@ -39,7 +39,7 @@ use serde_json::{Value, json};
 
 const USAGE: &str = "usage:
   lantern-grid-cli info <file> [--json]                      sheets, used ranges, tables, charts, names
-  lantern-grid-cli convert <in> <out> [--sheet NAME]         xlsx/csv/tsv/json/html/pdf by extension
+  lantern-grid-cli convert <in> <out> [--sheet NAME]         lgrid/xlsx/csv/tsv/html/pdf by extension
   lantern-grid-cli eval <formula> [--in FILE] [--sheet S] [--cell A1] [--json]
   lantern-grid-cli cat <file> [--range A1:D20] [--sheet S] [--formulas] [--csv]
   lantern-grid-cli check <file-or-dir>... [--json] [--tolerance 1e-9] [--max-report N]
@@ -319,8 +319,8 @@ fn convert(args: &[String]) -> Result<(), String> {
     let out = a.pos(1, "<out>")?;
     a.no_extra(2)?;
     let pdf = out.to_ascii_lowercase().ends_with(".pdf");
-    if !pdf && lantern_grid_engine::io::FileKind::from_path(out).is_none() {
-        return Err(format!("{out}: unknown output format (use .xlsx, .csv, .tsv, .json, .html or .pdf)"));
+    if !pdf && (lantern_grid_engine::io::FileKind::from_path(out).is_none() || lantern_grid_engine::io::is_legacy_native_path(out)) {
+        return Err(format!("Use .lgrid, .xlsx, .csv, .tsv, .html or .pdf for the output file {out}"));
     }
     let mut s = open(input)?;
     activate_sheet(&mut s, a.opt("sheet"))?;

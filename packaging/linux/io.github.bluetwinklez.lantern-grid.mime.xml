@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- shared-mime-info for the formats Lantern Grid opens. Every type below already ships with
-     shared-mime-info on current distros; these entries only make sure the glob is known on
-     minimal systems. The system's own definitions win where they exist. -->
+<!-- Lantern Grid's native type and fallback globs for standard formats. -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-lantern-grid">
+    <comment>Lantern Grid Workbook</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.lgrid"/>
+    <glob pattern="*.scjson"/>
+  </mime-type>
   <mime-type type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
     <comment>Office Open XML workbook</comment>
     <sub-class-of type="application/zip"/>

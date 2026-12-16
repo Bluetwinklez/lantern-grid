@@ -201,7 +201,7 @@ fn services(inbox: Inbox, ctx: egui::Context) -> Services {
             let ctx = ctx.clone();
             wasm_bindgen_futures::spawn_local(async move {
                 let Some(file) = rfd::AsyncFileDialog::new()
-                    .add_filter("Spreadsheets", &["xlsx", "xlsm", "xls", "xlsb", "ods", "csv", "tsv", "txt", "slk", "json"])
+                    .add_filter("Spreadsheets", &["lgrid", "json", "scjson", "xlsx", "xlsm", "xls", "xlsb", "ods", "csv", "tsv", "txt", "slk"])
                     .pick_file()
                     .await
                 else {
@@ -360,7 +360,8 @@ fn mime_for(name: &str) -> &'static str {
         Some("tsv" | "txt") => "text/plain",
         Some("pdf") => "application/pdf",
         Some("html" | "htm") => "text/html",
-        Some("json") => "application/json",
+        Some("lgrid") => "application/x-lantern-grid",
+        Some("json" | "scjson") => "application/json",
         Some("png") => "image/png",
         Some("jpg" | "jpeg") => "image/jpeg",
         _ => "application/octet-stream",
@@ -386,9 +387,10 @@ fn download(name: &str, bytes: &[u8]) -> Result<(), String> {
         let _ = js_sys::Reflect::set(&accept_obj, &JsValue::from_str(mime), &exts_arr);
 
         let type_desc = match ext.as_str() {
-            "xlsx" => "Excel Workbook (*.xlsx)",
-            "xlsm" => "Excel Macro-Enabled Workbook (*.xlsm)",
-            "xlsb" => "Excel Binary Workbook (*.xlsb)",
+            "lgrid" => "Lantern Grid Workbook (*.lgrid)",
+            "xlsx" => "Open XML Workbook (*.xlsx)",
+            "xlsm" => "Open XML Macro-Enabled Workbook (*.xlsm)",
+            "xlsb" => "Binary Workbook (*.xlsb)",
             "ods" => "OpenDocument Spreadsheet (*.ods)",
             "csv" => "CSV (Comma delimited) (*.csv)",
             "tsv" => "Tab Delimited Text (*.tsv)",

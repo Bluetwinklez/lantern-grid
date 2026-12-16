@@ -94,6 +94,21 @@ fn run_then_cat_and_info_on_sample() {
 }
 
 #[test]
+fn convert_legacy_native_workbooks_to_lgrid() {
+    const WORKBOOK: &[u8] = include_bytes!("../../../../crates/engine/tests/golden/book.json");
+    let dir = tmpdir("convert-lgrid");
+    for ext in ["json", "scjson"] {
+        let old = dir.join(format!("book.{ext}"));
+        let new = old.with_extension("lgrid");
+        std::fs::write(&old, WORKBOOK).unwrap();
+        ok(&["convert", old.to_str().unwrap(), new.to_str().unwrap()]);
+        assert_eq!(std::fs::read(&old).unwrap().as_slice(), WORKBOOK);
+        assert_eq!(ok(&["cat", new.to_str().unwrap(), "--range", "B4"]).trim(), "5.5");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn convert_xlsx_csv_roundtrip() {
     let dir = tmpdir("convert");
     let xlsx = dir.join("in.xlsx");

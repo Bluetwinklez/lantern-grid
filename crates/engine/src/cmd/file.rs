@@ -9,10 +9,10 @@ use crate::{DocState, EngineError};
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(noundo "file.new", "New Workbook", ["File"], Some("Cmd+N"), "{sample?: \"budget\"|\"sales\"|\"grades\"}", always, new_workbook),
-        cmd!(noundo "file.open", "Open…", ["File"], Some("Cmd+O"), "{path} | {name, base64}, plus {password} for a password-protected workbook, {modifyPassword} for one with a password to modify (or {readOnly: true} to open it without; Save then asks for a new file), and {csvAsText?: bool} to keep every csv/tsv/txt field as text, with no number or date conversion (xlsx, xlsm, xls import, xlsb and ods data import, csv, tsv, txt, json)", always, open),
-        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?} (xlsx by default; .csv/.tsv/.json/.html/.pdf by extension)", has_doc, save),
-        cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path} (.xlsx, .csv, .tsv, .json, .html, or .pdf: a PDF of the active sheet)", has_doc, save_as),
-        cmd!(query "file.saveBytes", "Encode Workbook", [], None, "{format?: xlsx|csv|tsv|json|html} → {base64}", has_doc, save_bytes),
+        cmd!(noundo "file.open", "Open…", ["File"], Some("Cmd+O"), "{path} | {name, base64}, plus {password} for a password-protected workbook, {modifyPassword} for one with a password to modify (or {readOnly: true} to open it without; Save then asks for a new file), and {csvAsText?: bool} to keep every csv/tsv/txt field as text, with no number or date conversion (lgrid, json and scjson workbooks, xlsx, xlsm, xls import, xlsb and ods data import, csv, tsv, txt)", always, open),
+        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?} (xlsx by default, with .lgrid/.csv/.tsv/.html/.pdf selected by extension)", has_doc, save),
+        cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path} (.lgrid, .xlsx, .csv, .tsv, .html, or .pdf for a PDF of the active sheet)", has_doc, save_as),
+        cmd!(query "file.saveBytes", "Encode Workbook", [], None, "{format?: xlsx|lgrid|csv|tsv|html} → {name, base64}", has_doc, save_bytes),
         cmd!(noundo "file.close", "Close", ["File"], Some("Cmd+W"), "{force?: bool, document?: bool} (closes the active window, or with `document` the workbook and all its windows; the workbook closes with its last window)", has_doc, close),
         cmd!(noundo "file.exportCsv", "Export as CSV", ["File", "Export"], None, "{path, sheet?, values?: bool} → {path, bytes}: writes the cells as displayed, like Excel's Save As CSV; `values: true` writes raw values instead (full-precision numbers, ISO 8601 dates and times, TRUE/FALSE)", has_doc, |s, p| export(s, p, "csv")),
         cmd!(noundo "file.exportHtml", "Save as Web Page", ["File", "Export"], None, "{path}", has_doc, |s, p| export(s, p, "html")),
@@ -228,6 +228,7 @@ pub struct SaveJob {
     path: String,
     kind: Option<crate::io::FileKind>,
     read_only_source: Option<String>,
+    saving_in_place: bool,
 }
 
 impl SaveJob {
@@ -238,7 +239,8 @@ impl SaveJob {
 
     fn snapshot(d: &DocState, path: String) -> Self {
         // The document's own file keeps the format its content had when opened.
-        let kind = crate::io::FileKind::from_path(&path).or(d.content_kind.filter(|_| d.path.as_deref() == Some(path.as_str())));
+        let saving_in_place = d.path.as_deref() == Some(path.as_str());
+        let kind = crate::io::FileKind::from_path(&path).or(d.content_kind.filter(|_| saving_in_place));
         Self {
             document: d.uid,
             revision: d.revision,
@@ -247,12 +249,16 @@ impl SaveJob {
             path,
             kind,
             read_only_source: d.read_only_source.clone(),
+            saving_in_place,
         }
     }
 
     fn check_destination(&self) -> Result<()> {
         if self.read_only_source.as_deref().is_some_and(|src| same_file(src, &self.path)) {
             return Err(bad("file.save", "is reserved by its author and open read-only. Save As to another file."));
+        }
+        if !self.saving_in_place && crate::io::is_legacy_native_path(&self.path) {
+            return Err(bad("file.save", "Use .lgrid to save a new Lantern Grid workbook file."));
         }
         Ok(())
     }
@@ -364,7 +370,12 @@ fn save_as(s: &mut Session, p: &Json) -> Result<Json> {
 fn save_bytes(s: &mut Session, p: &Json) -> Result<Json> {
     let fmt = str_param(p, "format").unwrap_or("xlsx");
     let d = s.doc()?;
-    let name = format!("{}.{fmt}", std::path::Path::new(&d.display_title()).file_stem().and_then(|x| x.to_str()).unwrap_or("Book"));
+    let title = d.display_title();
+    let stem = std::path::Path::new(&title).file_stem().and_then(|x| x.to_str()).unwrap_or("Book");
+    let mut name = format!("{stem}.{fmt}");
+    if crate::io::is_legacy_native_path(&name) {
+        name = format!("{stem}.{}", crate::io::NATIVE_EXTENSION);
+    }
     // The file name goes into a PivotChart's link to its PivotTable.
     let bytes = crate::io::save_bytes(&d.wb, &name)?;
     if fmt == "xlsx" && !distinct_count_fields(&d.wb).is_empty() {

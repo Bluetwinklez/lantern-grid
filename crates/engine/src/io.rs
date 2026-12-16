@@ -1,5 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
-//! Opening and saving files: XLSX, legacy XLS import, XLSB and ODS data import, SYLK import, CSV/TSV, JSON (debug), HTML export.
+//! Opening and saving files: Lantern Grid workbooks, XLSX, legacy XLS import, XLSB and ODS data import, SYLK import, CSV/TSV, HTML export.
 
 use std::fmt::Write as _;
 
@@ -16,6 +16,9 @@ pub const XLSX_FUNCTIONS: lantern_grid_xlsx::FunctionInfo = lantern_grid_xlsx::F
     is_builtin: |name| lantern_grid_functions::lookup(name).is_some(),
     is_scalar_arg: |name, i| lantern_grid_functions::lookup(name).is_none_or(|s| s.is_scalar_arg(i)),
 };
+
+/// The extension for new native workbook files.
+pub const NATIVE_EXTENSION: &str = "lgrid";
 
 /// File formats Lantern Grid reads or writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,12 +46,18 @@ impl FileKind {
             "ods" => FileKind::Ods,
             "csv" => FileKind::Csv,
             "tsv" | "tab" | "txt" => FileKind::Tsv,
+            NATIVE_EXTENSION => FileKind::Json,
             ext if lantern_lantern_grid_format::is_extension(ext) => FileKind::Json,
             "html" | "htm" => FileKind::Html,
             "slk" => FileKind::Sylk,
             _ => return None,
         })
     }
+}
+
+/// Whether a path has one of the native extensions accepted for compatibility.
+pub fn is_legacy_native_path(path: &str) -> bool {
+    std::path::Path::new(path).extension().and_then(std::ffi::OsStr::to_str).is_some_and(lantern_lantern_grid_format::is_extension)
 }
 
 /// The error for an encrypted workbook opened without a password contains this. The interface
@@ -506,7 +515,7 @@ pub fn save_bytes(wb: &Workbook, path: &str) -> Result<Vec<u8>> {
     // a typo like `.cvs` would otherwise produce a file no other app recognises.
     let Some(kind) = FileKind::from_path(path) else {
         let name = std::path::Path::new(path).file_name().and_then(std::ffi::OsStr::to_str).unwrap_or(path);
-        return Err(EngineError::Other(format!("{name}: unknown file format. Save as .xlsx, .csv, .tsv, .json or .html.")));
+        return Err(EngineError::Other(format!("{name} has an unknown file format. Save as .xlsx, .csv, .tsv, .lgrid or .html.")));
     };
     save_bytes_as(wb, path, kind)
 }

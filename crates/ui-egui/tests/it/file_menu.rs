@@ -302,6 +302,30 @@ fn export_as_pdf_is_delivered_as_a_download() {
 }
 
 #[test]
+fn save_as_downloads_a_legacy_native_workbook_as_lgrid() {
+    let downloads = Arc::new(Mutex::new(Vec::new()));
+    let capture = downloads.clone();
+    let mut h = harness(Services {
+        download: Some(Box::new(move |name, bytes| capture.lock().unwrap().push((name.to_string(), bytes.to_vec())))),
+        ..Default::default()
+    });
+    let bytes = include_bytes!("../../../engine/tests/golden/book.json");
+    let base64 = lantern_grid_engine::io::base64_encode(bytes);
+    h.state_mut().run("file.open", serde_json::json!({"name": "Budget.scjson", "base64": base64})).unwrap();
+    h.run_steps(3);
+
+    choose(&mut h, "Save As");
+    click(&mut h, "Download (.lgrid)");
+
+    let files = downloads.lock().unwrap();
+    assert_eq!(files.len(), 1);
+    let (name, bytes) = &files[0];
+    assert_eq!(name, "Budget.lgrid");
+    let (workbook, _) = lantern_grid_engine::io::open_bytes(name, bytes).unwrap();
+    assert_eq!(workbook.active().unwrap().value(CellRef::parse("B4").unwrap()), Value::Number(5.5));
+}
+
+#[test]
 fn save_as_offers_pdf_and_leaves_the_workbook_file_alone() {
     let dir = std::env::temp_dir().join(format!("lantern-grid-save-as-type-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

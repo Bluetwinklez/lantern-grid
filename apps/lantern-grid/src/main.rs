@@ -196,10 +196,11 @@ fn services() -> Services {
         })),
         pick_open: Some(Box::new(|| {
             rfd::FileDialog::new()
-                .add_filter("Spreadsheets", &["xlsx", "xlsm", "xls", "xlsb", "ods", "csv", "tsv", "txt", "slk", "json"])
-                .add_filter("Excel Workbook", &["xlsx", "xlsm"])
-                .add_filter("Excel 97-2003 Workbook (import)", &["xls"])
-                .add_filter("Excel Binary Workbook (data import)", &["xlsb"])
+                .add_filter("Spreadsheets", &["lgrid", "json", "scjson", "xlsx", "xlsm", "xls", "xlsb", "ods", "csv", "tsv", "txt", "slk"])
+                .add_filter("Lantern Grid Workbook", &["lgrid", "json", "scjson"])
+                .add_filter("Open XML Workbook", &["xlsx", "xlsm"])
+                .add_filter("Legacy Binary Workbook (import)", &["xls"])
+                .add_filter("Binary Workbook (data import)", &["xlsb"])
                 .add_filter("OpenDocument Spreadsheet (data import)", &["ods"])
                 .add_filter("CSV", &["csv"])
                 .pick_file()
@@ -215,8 +216,13 @@ fn services() -> Services {
             let path = std::path::Path::new(suggested);
             let stem = path.file_stem().and_then(std::ffi::OsStr::to_str).unwrap_or("Book1").to_string();
             // The suggested name's type (an export asks for .pdf, .csv or .html) comes first.
-            const TYPES: [(&str, &str); 4] =
-                [("Excel Workbook (.xlsx)", "xlsx"), ("CSV UTF-8 (.csv)", "csv"), ("Web Page (.html)", "html"), ("PDF (.pdf)", "pdf")];
+            const TYPES: [(&str, &str); 5] = [
+                ("Open XML Workbook (.xlsx)", "xlsx"),
+                ("Lantern Grid Workbook (.lgrid)", "lgrid"),
+                ("CSV UTF-8 (.csv)", "csv"),
+                ("Web Page (.html)", "html"),
+                ("PDF (.pdf)", "pdf"),
+            ];
             let ext = path.extension().and_then(std::ffi::OsStr::to_str).map(str::to_ascii_lowercase).filter(|e| TYPES.iter().any(|(_, x)| x == e));
             let ext = ext.unwrap_or_else(|| "xlsx".to_string());
             let mut dialog = rfd::FileDialog::new().set_file_name(format!("{stem}.{ext}"));
@@ -630,24 +636,29 @@ fn main() -> eframe::Result<()> {
 mod packaging_tests {
     use lantern_grid_engine::io::FileKind;
 
-    /// The text between `start` and `end` that follows each `marker` in `text`, sorted (e.g. the
-    /// `xlsb` in `Classes\.xlsb\OpenWithProgids`).
-    fn extensions(text: &str, marker: &str, start: &str, end: char) -> Vec<String> {
-        let mut v: Vec<String> = text.split(marker).skip(1).filter_map(|s| s.split_once(start)?.1.split(end).next()).map(str::to_string).collect();
-        v.sort();
-        v
-    }
-
     /// macOS Open With (`CFBundleDocumentTypes`) offers Lantern Grid for the same files as Windows
-    /// Open with, and Lantern Grid opens each of them. #321 added `.xlsb` and `.ods` on Windows and
-    /// Linux only.
+    /// Open with, and Lantern Grid opens each of them.
     #[test]
     fn macos_and_windows_offer_the_same_file_types() {
         let plist = include_str!("../../../packaging/macos/Info.plist.in");
         let wxs = include_str!("../../../packaging/windows/lantern-grid.wxs");
-        let mac = extensions(plist, "<key>CFBundleTypeExtensions</key>", "<string>", '<');
-        let win = extensions(wxs, "Key=\"Software\\Classes\\.", "", '\\');
-        assert!(mac.iter().any(|e| e == "xlsx"), "Info.plist.in extensions not found: {mac:?}");
+        let mut mac: Vec<_> = plist
+            .split("<key>CFBundleTypeExtensions</key>")
+            .skip(1)
+            .filter_map(|s| s.split_once("</array>"))
+            .flat_map(|(array, _)| array.split("<string>").skip(1))
+            .filter_map(|s| s.split_once("</string>").map(|(ext, _)| ext))
+            .collect();
+        let mut win: Vec<_> = wxs
+            .lines()
+            .filter_map(|line| line.split_once("Key=\"Software\\Classes\\."))
+            .filter_map(|(_, key)| key.split_once("\\OpenWithProgids\"").map(|(ext, _)| ext))
+            .collect();
+        mac.sort_unstable();
+        win.sort_unstable();
+        for ext in ["lgrid", "scjson", "json", "xlsx"] {
+            assert!(mac.contains(&ext), "Info.plist.in missing {ext}: {mac:?}");
+        }
         assert_eq!(mac, win);
         for ext in &mac {
             assert!(FileKind::from_path(&format!("book.{ext}")).is_some(), "Lantern Grid doesn't open .{ext}");

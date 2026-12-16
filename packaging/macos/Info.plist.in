@@ -69,13 +69,40 @@
   <key>NSHumanReadableCopyright</key>
   <string>Copyright © the GridCraft authors. MIT OR Apache-2.0.</string>
 
-  <!-- Files Lantern Grid opens. Rank Alternate: it's offered under "Open With" without taking
-       over the default app (Numbers, another spreadsheet) for these types. -->
+  <!-- Lantern Grid owns its native type and is an alternate handler for shared types. -->
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>
       <key>CFBundleTypeName</key>
-      <string>Excel Workbook</string>
+      <string>Lantern Grid Workbook</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+      <key>LSItemContentTypes</key>
+      <array><string>io.github.bluetwinklez.lantern-grid.workbook</string></array>
+      <key>CFBundleTypeExtensions</key>
+      <array><string>lgrid</string><string>scjson</string></array>
+      <key>CFBundleTypeMIMETypes</key>
+      <array><string>application/x-lantern-grid</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>JSON Document</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array><string>public.json</string></array>
+      <key>CFBundleTypeExtensions</key>
+      <array><string>json</string></array>
+      <key>CFBundleTypeMIMETypes</key>
+      <array><string>application/json</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Open XML Workbook</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
@@ -91,7 +118,7 @@
     </dict>
     <dict>
       <key>CFBundleTypeName</key>
-      <string>Excel Macro-Enabled Workbook</string>
+      <string>Open XML Macro-Enabled Workbook</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
@@ -138,7 +165,7 @@
     <!-- .xlsb and .ods are imported (data only) into a new workbook that saves as .xlsx. -->
     <dict>
       <key>CFBundleTypeName</key>
-      <string>Excel Binary Workbook</string>
+      <string>Binary Workbook</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
@@ -170,6 +197,25 @@
     </dict>
   </array>
 
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>io.github.bluetwinklez.lantern-grid.workbook</string>
+      <key>UTTypeDescription</key>
+      <string>Lantern Grid Workbook</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.json</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>lgrid</string><string>scjson</string></array>
+        <key>public.mime-type</key>
+        <array><string>application/x-lantern-grid</string></array>
+      </dict>
+    </dict>
+  </array>
+
   <!-- Types macOS may not know; the system's own declaration wins when it has one. -->
   <key>UTImportedTypeDeclarations</key>
   <array>
@@ -177,7 +223,7 @@
       <key>UTTypeIdentifier</key>
       <string>org.openxmlformats.spreadsheetml.sheet.macroenabled</string>
       <key>UTTypeDescription</key>
-      <string>Excel Macro-Enabled Workbook</string>
+      <string>Open XML Macro-Enabled Workbook</string>
       <key>UTTypeConformsTo</key>
       <array>
         <string>public.data</string>
@@ -195,7 +241,7 @@
       <key>UTTypeIdentifier</key>
       <string>com.microsoft.excel.sheet.binary.macroenabled</string>
       <key>UTTypeDescription</key>
-      <string>Excel Binary Workbook</string>
+      <string>Binary Workbook</string>
       <key>UTTypeConformsTo</key>
       <array>
         <string>public.data</string>

@@ -486,7 +486,7 @@ impl SheetApp {
                     self.open_path(&path);
                 }
             }
-            "saveAs" => self.choose_save_as(false),
+            "saveAs" => self.choose_save_as(false, params.get("format").and_then(Json::as_str)),
             // File › Options (`file.options`) and the File tab itself open the Backstage view.
             "options" => self.open_backstage(backstage::Page::Options),
             "backstage" => {
@@ -514,11 +514,21 @@ impl SheetApp {
         }
     }
 
-    pub(super) fn choose_save_as(&mut self, synchronous: bool) {
-        let suggested = self.session.active().map(|d| d.display_title()).unwrap_or_else(|| "Book1".into());
+    pub(super) fn choose_save_as(&mut self, synchronous: bool, format: Option<&str>) {
+        use lantern_grid_engine::io::{FileKind, NATIVE_EXTENSION};
+
+        let title = self.session.active().map(|d| d.display_title()).unwrap_or_else(|| "Book1".into());
+        let format = format.or_else(|| (FileKind::from_path(&title) == Some(FileKind::Json)).then_some(NATIVE_EXTENSION));
+        let suggested = if let Some(format) = format {
+            let stem = std::path::Path::new(&title).file_stem().and_then(std::ffi::OsStr::to_str).unwrap_or("Book1");
+            format!("{stem}.{format}")
+        } else {
+            title
+        };
+        let format = format.unwrap_or("xlsx");
         if let Some(pick) = &self.services.pick_save {
             if let Some(path) = pick(&suggested) {
-                let path = if std::path::Path::new(&path).extension().is_none() { format!("{path}.xlsx") } else { path };
+                let path = if std::path::Path::new(&path).extension().is_none() { format!("{path}.{format}") } else { path };
                 let params = json!({"path": path});
                 if synchronous {
                     if let Err(e) = self.run("file.save", params) {
@@ -529,12 +539,12 @@ impl SheetApp {
                 }
             }
         } else if self.services.download.is_some()
-            && let Ok(r) = self.run("file.saveBytes", json!({"format": "xlsx"}))
+            && let Ok(r) = self.run("file.saveBytes", json!({"format": format}))
             && let Some(dl) = &self.services.download
             && let Some(b) = r.get("base64").and_then(Json::as_str).and_then(lantern_grid_engine::io::base64_decode)
+            && let Some(name) = r.get("name").and_then(Json::as_str)
         {
-            let name = r.get("name").and_then(Json::as_str).unwrap_or("Book.xlsx").to_string();
-            dl(&name, &b);
+            dl(name, &b);
         }
     }
 
@@ -549,7 +559,15 @@ impl SheetApp {
         }
         match &mut self.backstage {
             Some(b) => b.page = page,
-            None => self.backstage = Some(backstage::Backstage::new(page)),
+            None => {
+                use lantern_grid_engine::io::{FileKind, NATIVE_EXTENSION};
+
+                let mut backstage = backstage::Backstage::new(page);
+                if self.session.active().is_some_and(|d| FileKind::from_path(&d.display_title()) == Some(FileKind::Json)) {
+                    backstage.save_format = NATIVE_EXTENSION;
+                }
+                self.backstage = Some(backstage);
+            }
         }
     }
 }

@@ -101,7 +101,7 @@
       "-1",
       "Software\\Lantern Grid\\Capabilities",
       "ApplicationDescription",
-      "Open-source spreadsheet for .xlsx, CSV and TSV files"
+      "Open-source spreadsheet for .lgrid, .xlsx, CSV and TSV files"
     ],
     [
       "-1",
@@ -144,6 +144,72 @@
       "Software\\Lantern Grid\\Installer",
       "DesktopShortcutComponent",
       "#1"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\LanternGrid.NativeWorkbook",
+      "",
+      "Lantern Grid Workbook"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\LanternGrid.NativeWorkbook\\DefaultIcon",
+      "",
+      "\"[#LanternGridExe]\",0"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\LanternGrid.NativeWorkbook\\shell\\open\\command",
+      "",
+      "\"[#LanternGridExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.lgrid",
+      "",
+      "LanternGrid.NativeWorkbook"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.lgrid",
+      "Content Type",
+      "application/x-lantern-grid"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.lgrid\\OpenWithProgids",
+      "LanternGrid.NativeWorkbook",
+      "LanternGrid.NativeWorkbook"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.scjson\\OpenWithProgids",
+      "LanternGrid.NativeWorkbook",
+      "LanternGrid.NativeWorkbook"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.json\\OpenWithProgids",
+      "LanternGrid.NativeWorkbook",
+      "LanternGrid.NativeWorkbook"
+    ],
+    [
+      "-1",
+      "Software\\Lantern Grid\\Capabilities\\FileAssociations",
+      ".lgrid",
+      "LanternGrid.NativeWorkbook"
+    ],
+    [
+      "-1",
+      "Software\\Lantern Grid\\Capabilities\\FileAssociations",
+      ".scjson",
+      "LanternGrid.NativeWorkbook"
+    ],
+    [
+      "-1",
+      "Software\\Lantern Grid\\Capabilities\\FileAssociations",
+      ".json",
+      "LanternGrid.NativeWorkbook"
     ]
   ],
   "mode": "dualScope"

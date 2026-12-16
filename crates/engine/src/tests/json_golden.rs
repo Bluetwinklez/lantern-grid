@@ -1,5 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
-//! Byte-for-byte checks on the native JSON workbook (`.json`, `.scjson`). The files in
+//! Byte-for-byte checks on the native JSON workbook (`.lgrid`, formerly `.json` and `.scjson`). The files in
 //! `crates/engine/tests/golden` were written before the format moved to `lantern-lantern-grid-format`
 //! (Bluetwinklez/lantern-libs). Saving the same workbook must give the same bytes, and opening a
 //! golden file and saving it again must give it back.
@@ -27,7 +27,8 @@ fn check(name: &str, actual: &[u8]) {
 }
 
 fn save(s: &mut Session) -> Vec<u8> {
-    let r = s.execute("file.saveBytes", json!({"format": "json"})).unwrap();
+    let r = s.execute("file.saveBytes", json!({"format": "lgrid"})).unwrap();
+    assert!(r["name"].as_str().unwrap().ends_with(".lgrid"));
     crate::io::base64_decode(r["base64"].as_str().unwrap()).unwrap()
 }
 
@@ -56,12 +57,63 @@ fn a_save_writes_the_golden_workbook_bytes() {
 #[test]
 fn the_golden_workbook_opens_and_saves_back_unchanged() {
     let bytes = std::fs::read(golden("book.json")).unwrap();
-    for name in ["book.json", "book.scjson"] {
+    for name in ["book.json", "book.scjson", "book.LGRID"] {
         let mut s = s();
         open(&mut s, name, &bytes);
         assert_eq!(super::v(&s, "B4"), lantern_grid_core::Value::Number(5.5), "{name}");
         assert!(save(&mut s) == bytes, "{name} saved back differently");
     }
+}
+
+#[test]
+fn the_legacy_byte_save_formats_return_a_lgrid_name() {
+    let mut s = book();
+    let expected = save(&mut s);
+    for format in ["json", "scjson"] {
+        let saved = s.execute("file.saveBytes", json!({"format": format})).unwrap();
+        assert!(saved["name"].as_str().unwrap().ends_with(".lgrid"));
+        assert_eq!(crate::io::base64_decode(saved["base64"].as_str().unwrap()).unwrap(), expected);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn legacy_workbook_saves_in_place_and_save_as_creates_a_lgrid_copy() {
+    let dir = std::env::temp_dir().join(format!("lantern-grid-native-{}-{}", std::process::id(), super::unique_nonce()));
+    std::fs::create_dir(&dir).unwrap();
+    let bytes = std::fs::read(golden("book.json")).unwrap();
+    for ext in ["json", "scjson"] {
+        let legacy = dir.join(format!("from-{ext}.{ext}"));
+        let native = legacy.with_extension("lgrid");
+        let mut session = s();
+        std::fs::write(&legacy, &bytes).unwrap();
+        std::fs::write(&native, b"existing sibling").unwrap();
+        session.execute("file.open", json!({"path": legacy})).unwrap();
+        assert_eq!(super::v(&session, "B4"), lantern_grid_core::Value::Number(5.5));
+        session.execute("cell.set", json!({"cell": "B3", "input": "8"})).unwrap();
+        let saved = session.execute("file.save", json!({})).unwrap();
+        assert_eq!(saved["path"].as_str(), legacy.to_str());
+        assert_eq!(std::fs::read(&native).unwrap().as_slice(), b"existing sibling");
+        let updated = std::fs::read(&legacy).unwrap();
+        assert_ne!(updated, bytes);
+        std::fs::remove_file(&native).unwrap();
+
+        let saved = session.execute("file.saveAs", json!({"path": native})).unwrap();
+        assert_eq!(saved["path"].as_str(), native.to_str());
+        assert_eq!(std::fs::read(&legacy).unwrap(), updated);
+        assert_eq!(std::fs::read(&native).unwrap(), updated);
+        let mut reopened = s();
+        reopened.execute("file.open", json!({"path": native})).unwrap();
+        assert_eq!(super::v(&reopened, "B4"), lantern_grid_core::Value::Number(11.5));
+
+        let legacy_copy = legacy.with_file_name("new.scjson");
+        let error = session.execute("file.saveAs", json!({"path": legacy_copy})).unwrap_err();
+        assert!(error.to_string().contains(".lgrid"));
+        assert!(!legacy_copy.exists());
+        std::fs::remove_file(legacy).unwrap();
+        std::fs::remove_file(native).unwrap();
+    }
+    std::fs::remove_dir(dir).unwrap();
 }
 
 #[test]

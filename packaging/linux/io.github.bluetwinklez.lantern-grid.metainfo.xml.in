@@ -12,7 +12,7 @@
   </developer>
   <description>
     <p>
-      Lantern Grid is an open-source, native spreadsheet. It opens and saves .xlsx workbooks and
+      Lantern Grid is an open-source, native spreadsheet. It opens and saves .lgrid and .xlsx workbooks and
       CSV/TSV files, evaluates hundreds of worksheet functions, and formats, sorts, filters and
       charts your data.
     </p>
@@ -54,6 +54,8 @@
   <provides>
     <binary>lantern-grid</binary>
     <binary>lantern-grid-cli</binary>
+    <mediatype>application/x-lantern-grid</mediatype>
+    <mediatype>application/json</mediatype>
     <mediatype>application/vnd.openxmlformats-officedocument.spreadsheetml.sheet</mediatype>
     <mediatype>application/vnd.ms-excel.sheet.macroEnabled.12</mediatype>
     <mediatype>application/vnd.ms-excel.sheet.binary.macroEnabled.12</mediatype>
