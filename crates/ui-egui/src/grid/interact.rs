@@ -230,7 +230,8 @@ pub(super) fn interact(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Respo
     }
 
     // Press: choose the interaction mode before pointer movement is applied.
-    if resp.drag_started() || (primary_clicked && app.grid.drag == Drag::None) {
+    // A click (never a drag) with the button already up cannot be part of a drag left over from an earlier press.
+    if resp.drag_started() || (primary_clicked && (app.grid.drag == Drag::None || !input.any_pointer_down)) {
         handle_press(app, &input);
         return;
     }
@@ -518,8 +519,12 @@ fn handle_press(app: &mut SheetApp, input: &InteractionInput<'_>) {
         ed.request_focus = true;
         ed.point_cell = Some(c);
         ed.point_anchor = Some((wb.active_sheet(), anchor));
-        app.grid.drag = Drag::Select;
-        app.grid.drag_select = true;
+        // A click that has already ended (press and release arrived together) leaves no drag behind: a
+        // stale `Drag::Select` would make the next click's press look like part of a drag, so it
+        // would not point again until a later frame cleared it.
+        let still_pressed = input.any_pointer_down || resp.drag_started();
+        app.grid.drag = if still_pressed { Drag::Select } else { Drag::None };
+        app.grid.drag_select = still_pressed;
         if resp.drag_started()
             && let Some(p) = pos
         {

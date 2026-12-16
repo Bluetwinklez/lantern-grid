@@ -447,10 +447,15 @@ fn pointing_at_a_pivot_value_uses_getpivotdata_when_enabled() {
     text(&mut h, "=2*");
     click_cell(&mut h, "D4");
     assert_eq!(draft(&h), "=2*D4");
-    key(&mut h, Key::Escape, Modifiers::NONE);
-    text(&mut h, "=2*");
+    // Clicking on straight away replaces the reference just pointed, here with the pivot expression.
     click_cell(&mut h, "E4");
-    assert_eq!(draft(&h), r#"=2*GETPIVOTDATA("Sum of Sales",$D$3,"Region","E""ast")"#);
+    let pivot = r#"GETPIVOTDATA("Sum of Sales",$D$3,"Region","E""ast")"#;
+    assert_eq!(draft(&h), format!("=2*{pivot}"));
+    // And back to a plain reference.
+    click_cell(&mut h, "D4");
+    assert_eq!(draft(&h), "=2*D4");
+    click_cell(&mut h, "E4");
+    assert_eq!(draft(&h), format!("=2*{pivot}"));
     key(&mut h, Key::Enter, Modifiers::NONE);
     crate::support::wait_for_file_work(&mut h);
     assert_eq!(value(&h, "H1"), Value::Number(200.0));
