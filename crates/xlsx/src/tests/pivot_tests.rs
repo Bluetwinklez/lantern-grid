@@ -277,9 +277,9 @@ fn refresh_on_edit_round_trips_in_its_own_extension() {
         (1..=3).map(|n| String::from_utf8(parts.get(&format!("xl/pivotTables/pivotTable{n}.xml")).unwrap().clone()).unwrap()).collect();
     let marked: Vec<&String> = tables.iter().filter(|t| t.contains("<lg:pivotOptions autoRefresh=\"1\"/>")).collect();
     assert_eq!(marked.len(), 1, "{tables:?}");
-    // The extension sits in the table's one extension list, which stays well formed.
-    assert_eq!(marked[0].matches("<extLst>").count(), 1, "{}", marked[0]);
-    assert!(xml::parse(marked[0].as_bytes()).is_ok());
+    // Count the table's extension list separately from the lists on individual pivot fields.
+    let table = xml::parse(marked[0].as_bytes()).unwrap();
+    assert_eq!(table.kids("extLst").count(), 1, "{}", marked[0]);
     let (back, report) = read_xlsx(&bytes).unwrap();
     assert!(report.warnings.iter().all(|w| !w.to_lowercase().contains("pivot")), "{:?}", report.warnings);
     let read = &back.sheet(1).unwrap().pivots;
