@@ -230,8 +230,14 @@ pub(super) fn interact(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Respo
     }
 
     // Press: choose the interaction mode before pointer movement is applied.
-    // A click (never a drag) with the button already up cannot be part of a drag left over from an earlier press.
-    if resp.drag_started() || (primary_clicked && (app.grid.drag == Drag::None || !input.any_pointer_down)) {
+    // While pointing at cells for a formula, a click whose button is already up (press and release arrived
+    // together) points again even if an earlier click left `Drag::Select` behind. Elsewhere a leftover drag
+    // state means this click is the release of a press that was handled as something else (e.g. a fill drag).
+    let repoint = primary_clicked
+        && !input.any_pointer_down
+        && app.grid.drag == Drag::Select
+        && app.editor.as_ref().is_some_and(|ed| ed.can_point());
+    if resp.drag_started() || (primary_clicked && app.grid.drag == Drag::None) || repoint {
         handle_press(app, &input);
         return;
     }
