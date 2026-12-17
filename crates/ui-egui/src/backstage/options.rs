@@ -36,6 +36,13 @@ pub(super) fn options(app: &mut SheetApp, ui: &mut Ui) {
     if ui.checkbox(&mut autosave, lang.tr("Save .xlsx workbooks automatically after every change")).changed() {
         app.toggle_autosave();
     }
+    // Only the stable desktop app checks; Help › Check for Updates… stays either way.
+    if cfg!(not(target_arch = "wasm32")) && crate::channel::stable_services_allowed() {
+        ui.add_space(18.0);
+        section(ui, lang, "Updates");
+        ui.checkbox(&mut app.ui.check_for_updates_at_start, lang.tr("Check for updates when Lantern Grid starts"));
+        dim(ui, lang.tr("Off: Lantern Grid contacts no server unless you choose Help › Check for Updates…"));
+    }
     let Some((calc, view)) = app.session.active().map(|d| (d.wb.calc.clone(), d.wb.view)) else { return };
     ui.add_space(18.0);
     // Excel's Advanced › Display options for this workbook: saved with the workbook (#3101).

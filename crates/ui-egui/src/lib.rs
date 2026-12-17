@@ -137,6 +137,10 @@ pub struct UiState {
     /// AutoSave (the title-bar switch): save saved-to-file .xlsx workbooks shortly after every
     /// change. A preference like the rest of this struct — it stays on across restarts (#1901).
     pub autosave: bool,
+    /// Look for a newer release when the app starts (File ▸ Options ▸ Updates). Off by default:
+    /// an offline-first app contacts no server unless asked; Help ▸ Check for Updates… always
+    /// works, and `LANTERN_GRID_NO_UPDATE_CHECK` turns the check at start off whatever this says.
+    pub check_for_updates_at_start: bool,
     pub recent: Vec<String>,
     /// One-shot keytip request for a ribbon control: set when a keytip action resolves to
     /// [`keytips::Action::Control`], consumed (and cleared) by the control's render site.
@@ -189,6 +193,7 @@ impl Default for UiState {
             generate_get_pivot_data: false,
             highlight_active_row: false,
             autosave: false,
+            check_for_updates_at_start: false,
             recent: vec![],
             keytip_invoke: None,
             keytip_invoke_next: None,

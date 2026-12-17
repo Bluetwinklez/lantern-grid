@@ -3,6 +3,10 @@
 use super::updates_ui;
 use super::{SheetApp, desktop_theme};
 
+/// Set (to anything) to keep the desktop app from looking for updates as it starts, whatever the
+/// preference says. Help ▸ Check for Updates… still works.
+pub const NO_UPDATE_CHECK_ENV: &str = "LANTERN_GRID_NO_UPDATE_CHECK";
+
 impl SheetApp {
     /// Runs a command and shows its error in a message box (for menu/ribbon clicks).
     /// Follow the desktop's light/dark choice while the app runs (Linux; the desktop app calls
@@ -28,10 +32,21 @@ impl SheetApp {
         self.effective_dark = ctx.theme() == egui::Theme::Dark;
     }
 
+    /// Whether the desktop app looks for a newer release as it starts: only when the person turned
+    /// it on ([`crate::UiState::check_for_updates_at_start`], off by default) and
+    /// [`NO_UPDATE_CHECK_ENV`] isn't set.
+    pub fn update_check_at_start(&self) -> bool {
+        self.ui.check_for_updates_at_start && std::env::var_os(NO_UPDATE_CHECK_ENV).is_none()
+    }
+
     /// Look for a newer release once, in the background, as the desktop app starts (a no-op on the
-    /// web). A found release opens the update prompt; nothing is shown when Lantern Grid is current.
-    /// A nightly channel has no update feed of its own: the Launcher installs and replaces it.
+    /// web), if [`SheetApp::update_check_at_start`]: call it after the preferences are loaded. A
+    /// found release opens the update prompt; nothing is shown when Lantern Grid is current. A
+    /// nightly channel has no update feed of its own: the Launcher installs and replaces it.
     pub fn start_update_check(&mut self) {
+        if !self.update_check_at_start() {
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if crate::channel::stable_services_allowed() {
             updates_ui::start(self, false);

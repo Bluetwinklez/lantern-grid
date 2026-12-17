@@ -126,4 +126,28 @@ mod tests {
         }
         assert!(!result_window_shows(&Status::Idle, false));
     }
+
+    /// Offline first: with default preferences (or a `ui.json` from before the option existed)
+    /// the app contacts no update server at start; turned on, it does (stable channel only).
+    #[test]
+    fn default_prefs_do_not_start_the_update_check() {
+        let mut session = lantern_grid_engine::Session::new();
+        session.new_workbook();
+        let mut app = SheetApp::new(session, crate::Services::default());
+        assert!(!app.ui.check_for_updates_at_start);
+        assert!(!app.update_check_at_start());
+        app.start_update_check();
+        assert!(!app.updates_rt.startup && !app.updates_rt.manual, "no check at start by default");
+        let old: crate::UiState = serde_json::from_str("{\"autosave\": true}").unwrap();
+        assert!(!old.check_for_updates_at_start, "a saved ui.json without the option reads as off");
+        app.ui.check_for_updates_at_start = true;
+        let allowed = std::env::var_os(crate::app::prefs::NO_UPDATE_CHECK_ENV).is_none();
+        assert_eq!(app.update_check_at_start(), allowed);
+        app.start_update_check();
+        assert_eq!(app.updates_rt.startup, allowed && crate::channel::stable_services_allowed());
+        // Help › Check for Updates… is not a check at start: it works either way.
+        app.ui.check_for_updates_at_start = false;
+        app.check_for_updates();
+        assert_eq!(app.updates_rt.manual, crate::channel::stable_services_allowed());
+    }
 }

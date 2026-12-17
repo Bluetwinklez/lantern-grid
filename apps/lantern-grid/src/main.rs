@@ -492,12 +492,14 @@ fn main() -> eframe::Result<()> {
     }
     let mut app = SheetApp::new(session, services());
     app.watch_desktop_theme();
+    load_prefs(&mut app);
     // The updater is a stable-only service: a nightly is installed, replaced and updated by the
     // Launcher, so it never checks for one, never prompts and never writes lantern-update's state.
+    // A stable one checks at start only when the person turned that on (after the preferences
+    // are loaded; off by default, and `LANTERN_GRID_NO_UPDATE_CHECK` keeps it off).
     if !nightly {
         app.start_update_check();
     }
-    load_prefs(&mut app);
     // Crash recovery: copies of unsaved workbooks live in the settings folder; copies a crash
     // left there are offered back. Runs without preferences keep none.
     if let Some(dir) = config_dir().filter(|_| prefs_enabled()) {

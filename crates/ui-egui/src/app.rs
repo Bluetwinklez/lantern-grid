@@ -25,7 +25,7 @@ pub(crate) mod files;
 mod fonts;
 mod input;
 mod keys;
-mod prefs;
+pub(crate) mod prefs;
 mod print;
 mod quit;
 #[cfg(not(target_arch = "wasm32"))]
