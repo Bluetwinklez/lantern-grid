@@ -87,6 +87,9 @@ impl eframe::App for App {
     fn on_exit(&mut self) {
         print::finish_pending_jobs();
         save_prefs(&self.app);
+        // A clean exit: recovery copies of workbooks without unsaved changes go; any others stay
+        // for the restore prompt at the next start.
+        self.app.discard_clean_recovery();
         // A ready update installs once the process has exited. The macOS exit below skips
         // dropping the app, so the helper is started here. A nightly has no updater at all.
         if lantern_grid_ui_egui::channel::stable_services_allowed() {
@@ -495,6 +498,11 @@ fn main() -> eframe::Result<()> {
         app.start_update_check();
     }
     load_prefs(&mut app);
+    // Crash recovery: copies of unsaved workbooks live in the settings folder; copies a crash
+    // left there are offered back. Runs without preferences keep none.
+    if let Some(dir) = config_dir().filter(|_| prefs_enabled()) {
+        app.start_recovery(dir.join("recovery"));
+    }
     // Stamp the startup workbook's author from the persisted user name.
     if app.session.documents().is_empty() {
         app.session.new_workbook();

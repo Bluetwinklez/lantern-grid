@@ -267,6 +267,9 @@ pub struct SheetApp {
     pub message: Option<(String, String)>,
     #[cfg(not(target_arch = "wasm32"))]
     file_jobs: app::files::FileJobs,
+    /// Crash recovery: recovery copies of unsaved workbooks and the restore prompt.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) recovery: app::recovery::Recovery,
     #[cfg(not(target_arch = "wasm32"))]
     calculation: Option<app::calculation::PendingCalculation>,
     #[cfg(not(target_arch = "wasm32"))]

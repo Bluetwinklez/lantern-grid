@@ -28,6 +28,8 @@ mod keys;
 mod prefs;
 mod print;
 mod quit;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod recovery;
 mod view;
 
 impl SheetApp {
@@ -68,6 +70,8 @@ impl SheetApp {
             selection_stats_job: None,
             #[cfg(not(target_arch = "wasm32"))]
             file_jobs: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            recovery: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             calculation: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -160,6 +164,8 @@ impl SheetApp {
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_calculation(ctx);
         self.autosave(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.recovery_tick(ctx);
         self.update_title(ctx);
         self.request_hidden_paint(ctx);
         // One window always shows a workbook, unless each workbook has a native window of its own
@@ -282,6 +288,8 @@ impl SheetApp {
         dialogs::show(self, &ctx);
         macro_ui::forget_closed_editor(self);
         macro_ui::question_box(self, &ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        recovery::prompt_box(self, &ctx);
         if !had_message {
             widgets::message_box(self, &ctx);
         }
@@ -738,6 +746,61 @@ mod lifecycle_tests {
         assert!(app.session.documents().iter().any(|d| d.uid == uid && d.is_dirty()), "still open with its changes");
         assert!(app.message.as_ref().is_some_and(|(_, m)| m.contains("would be lost")), "{:?}", app.message);
         assert!(!app.allow_close);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    /// Crash recovery: a workbook with unsaved changes gets a recovery copy once the interval has
+    /// passed (written off the UI thread); the next start finds it and raises the restore prompt,
+    /// whose Open brings the workbook back; a clean save deletes the copy.
+    fn unsaved_workbooks_get_recovery_copies_that_the_next_start_offers() {
+        use lantern_grid_engine::recovery;
+        let ctx = egui::Context::default();
+        let dir = std::env::temp_dir().join(format!("lantern-grid-ui-recovery-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = app();
+        app.start_recovery(dir.clone());
+        assert!(app.recovery_prompt().is_empty(), "nothing was left behind");
+        app.run("cell.set", serde_json::json!({"cell": "A1", "input": "kept"})).unwrap();
+        let tick = |app: &mut SheetApp| {
+            let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while app.recovery.writing() {
+                assert!(std::time::Instant::now() < deadline, "the copy was not written");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
+            }
+        };
+        tick(&mut app);
+        assert!(recovery::list(&dir).is_empty(), "no copy before the interval");
+        app.recovery.last = monotonic_ms() - crate::app::recovery::INTERVAL_MS - 1.0;
+        tick(&mut app);
+        let left = recovery::list(&dir);
+        assert_eq!(left.len(), 1, "one copy of the one unsaved workbook");
+        assert_eq!(left[0].title, "Book1");
+        // Unchanged since: the next round writes nothing new.
+        let written_at = left[0].saved_at;
+        app.recovery.last = monotonic_ms() - crate::app::recovery::INTERVAL_MS - 1.0;
+        tick(&mut app);
+        assert_eq!(recovery::list(&dir)[0].saved_at, written_at);
+
+        // As after a crash: the next start raises the restore prompt for it.
+        let mut next = self::app();
+        next.start_recovery(dir.clone());
+        assert_eq!(next.recovery_prompt().len(), 1);
+        let id = next.recovery_prompt()[0].id.clone();
+        next.answer_recovery(&id, true);
+        assert!(next.recovery_prompt().is_empty());
+        let d = next.session.active().unwrap();
+        assert_eq!(d.wb.active().unwrap().value(CellRef::parse("A1").unwrap()).display(), "kept");
+        assert!(d.is_dirty());
+
+        // A clean save deletes the copy.
+        let saved = dir.join("saved");
+        std::fs::create_dir_all(&saved).unwrap();
+        app.run("file.save", serde_json::json!({"path": saved.join("book.xlsx")})).unwrap();
+        assert!(recovery::list(&dir).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
