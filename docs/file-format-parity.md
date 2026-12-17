@@ -116,7 +116,7 @@ past the parser's limit, and a wrapper inside the text. **Saving writes the real
 | `.dif`, `.slk` (SYLK) | R/W | no | no | Small, legacy |
 | `.htm` / `.html` web page | R/W (Windows) | yes, via Get Data ▸ From HTML | yes: opening reads the page's first table as a sheet (header cells bold and centred, values read as typed, the sheet named by `<x:Name>`), also when the page is saved as `.xls`/`.xlsx` as web apps' "Export to Excel" does, with a warning that the format and name don't match (#3166); saving writes one sheet as a table; a used range taller than 100,001 rows fails with an error instead of being cut short) | Formatting not exported. A sheet with pictures or charts is written with the sheet's own column widths and row heights, a picture as a `data:` URI `<img>` and a chart as inline SVG, each placed at its anchor; shapes, text boxes and comments are not exported |
 | `.mht` / `.mhtml` single-file web page | R/W (Windows) | no | no | |
-| `.json` | via Power Query | Lantern Grid's own workbook JSON (debug) and JSON import | Lantern Grid JSON | Not Power Query's JSON shaping; notes and hyperlinks break export (#126) |
+| `.lgrid` | — | Lantern Grid's native workbook. Older `.json` and `.scjson` workbooks also open. | Lantern Grid Workbook | The same JSON workbook data under the new extension. Ordinary Save on an older file keeps its path. Use Save As to create a `.lgrid` copy. |
 | `.xml` with XML maps | Developer ▸ Import/Export | no | no | |
 
 ## Export and print

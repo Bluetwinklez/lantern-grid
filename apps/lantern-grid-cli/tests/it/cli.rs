@@ -103,7 +103,8 @@ fn convert_legacy_native_workbooks_to_lgrid() {
         std::fs::write(&old, WORKBOOK).unwrap();
         ok(&["convert", old.to_str().unwrap(), new.to_str().unwrap()]);
         assert_eq!(std::fs::read(&old).unwrap().as_slice(), WORKBOOK);
-        assert_eq!(ok(&["cat", new.to_str().unwrap(), "--range", "B4"]).trim(), "5.5");
+        // `cat` displays B4 with the workbook's `0.00` number format.
+        assert_eq!(ok(&["cat", new.to_str().unwrap(), "--range", "B4"]).trim(), "5.50", "converted from .{ext}");
     }
     let _ = std::fs::remove_dir_all(dir);
 }
