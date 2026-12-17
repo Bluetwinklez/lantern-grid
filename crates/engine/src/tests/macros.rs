@@ -2545,3 +2545,73 @@ fn a_trusted_script_cannot_approve_a_macro() {
     s.execute("macro.run", json!({"name": "Theirs", "approve": true})).unwrap();
     assert_eq!(s.macro_approvals.len(), 1);
 }
+
+/// A session with the host's default approval policy and a workbook from a file that carries a
+/// macro ("Theirs", which asks before it runs), a button that runs it, and a script ("Fill").
+fn opened_from_a_file(policy: crate::macros::policy::ApprovalPolicy) -> (Session, u64) {
+    let mut author = s();
+    author.execute("macro.save", json!({"name": "Theirs", "output": {"onConflict": "overwrite"}, "steps": [{"command": "cell.set", "params": {"cell": "A1", "input": "ran"}}]})).unwrap();
+    author.execute("automate.newScript", json!({"name": "Fill", "commands": [{"command": "cell.set", "params": {"cell": "B1", "input": "script"}}]})).unwrap();
+    let b = author.execute("insert.button", json!({"at": "D2", "text": "Go"})).unwrap()["control"].as_u64().unwrap();
+    author.execute("control.assign", json!({"id": b, "macro": "Theirs"})).unwrap();
+    let bytes = serde_json::to_vec(&*author.doc().unwrap().wb).unwrap();
+    let mut s = Session::new();
+    s.approval_policy = policy;
+    s.execute("file.open", json!({"name": "theirs.json", "base64": crate::io::base64_encode(&bytes)})).unwrap();
+    assert_eq!(s.doc().unwrap().trust, crate::Trust::FromFile);
+    assert!(!s.doc().unwrap().scripts_trusted);
+    (s, b)
+}
+
+/// MCP, the control channel and the CLI call commands like any program: by default their
+/// `approve: true`, `trusted: true` and `automate.trustScripts` approve nothing; only the host's
+/// prompt (the person's answer) does, or a host that opted in.
+#[test]
+fn by_default_only_the_hosts_prompt_approves() {
+    use crate::macros::policy::ApprovalPolicy;
+    assert_eq!(Session::new().approval_policy, ApprovalPolicy::HostOnly);
+    let (mut s, b) = opened_from_a_file(ApprovalPolicy::HostOnly);
+    for (id, p) in [
+        ("macro.run", json!({"name": "Theirs", "approve": true})),
+        ("control.press", json!({"id": b, "approve": true})),
+        ("automate.runScript", json!({"name": "Fill", "trusted": true})),
+        ("automate.trustScripts", json!({})),
+        ("automate.trustScripts", json!({"trusted": true})),
+    ] {
+        let e = s.execute(id, p.clone()).unwrap_err().to_string();
+        assert!(e.contains(crate::macros::run::PROMPT_ONLY), "{id} {p}: {e}");
+        assert!(s.macro_approvals.is_empty(), "{id}");
+        assert!(!s.doc().unwrap().scripts_trusted, "{id}");
+    }
+    assert!(v(&s, "A1").is_empty() && v(&s, "B1").is_empty(), "nothing ran");
+    // Without `approve` the run still asks, so the host can put the question to the person.
+    assert!(matches!(s.execute("macro.run", json!({"name": "Theirs"})), Err(EngineError::Approve(_))));
+    // Withdrawing trust needs nobody's approval.
+    s.execute("automate.trustScripts", json!({"trusted": false})).unwrap();
+
+    // The host runs the person's answer to its prompt with host approval on: that approves.
+    s.set_host_approval(true);
+    s.execute("macro.run", json!({"name": "Theirs", "approve": true})).unwrap();
+    s.execute("automate.trustScripts", json!({})).unwrap();
+    s.set_host_approval(false);
+    assert_eq!(v(&s, "A1").display(), "ran");
+    assert_eq!(s.macro_approvals.len(), 1);
+    assert!(s.doc().unwrap().scripts_trusted);
+    // Approved once, the macro runs for any caller this session, without a new approval.
+    s.execute("control.press", json!({"id": b})).unwrap();
+    s.execute("automate.runScript", json!({"name": "Fill"})).unwrap();
+    assert_eq!(v(&s, "B1").display(), "script");
+    // Even with host approval on, a nested call approves nothing.
+    s.execute("automate.trustScripts", json!({"trusted": false})).unwrap();
+    s.set_host_approval(true);
+    assert!(s.execute_nested("automate.trustScripts", json!({})).is_err());
+    s.set_host_approval(false);
+    assert!(!s.doc().unwrap().scripts_trusted);
+
+    // A host that vets its callers itself opts in: a programmatic approval is accepted.
+    let (mut s, b) = opened_from_a_file(ApprovalPolicy::Programmatic);
+    s.execute("control.press", json!({"id": b, "approve": true})).unwrap();
+    assert_eq!(v(&s, "A1").display(), "ran");
+    s.execute("automate.runScript", json!({"name": "Fill", "trusted": true})).unwrap();
+    assert_eq!(v(&s, "B1").display(), "script");
+}

@@ -89,6 +89,10 @@ pub(super) fn trust_scripts(s: &mut Session, p: &Json) -> Result<Json> {
         Some(Json::Bool(b)) => *b,
         Some(_) => return Err(bad("automate.trustScripts", "`trusted` must be true or false")),
     };
+    // Trusting is an approval (only the person's, unless the host opted in); withdrawing it isn't.
+    if trusted && !s.doc()?.scripts_trusted {
+        crate::macros::run::check_approver(s)?;
+    }
     s.doc_mut()?.scripts_trusted = trusted;
     Ok(json!({"trusted": trusted}))
 }
@@ -101,11 +105,16 @@ pub(super) fn run_script(s: &mut Session, p: &Json) -> Result<Json> {
     let d = s.doc()?;
     let all = stash_get(&d.wb, SCRIPTS_NAME);
     let steps = all.get(name).and_then(Json::as_array).cloned().ok_or_else(|| bad("automate.runScript", "no such script"))?;
-    if !d.scripts_trusted && !bool_param(p, "trusted").unwrap_or(false) {
+    let trusted = d.scripts_trusted;
+    if !trusted && !bool_param(p, "trusted").unwrap_or(false) {
         return Err(bad(
             "automate.runScript",
             "scripts in this workbook came from a file and are disabled; trust the workbook first (Trust Scripts in View › Macros, Alt+F8; `automate.trustScripts`; or `trusted: true`)",
         ));
+    }
+    if !trusted {
+        // `trusted: true` approves this run: only the person's answer, unless the host opted in.
+        crate::macros::run::check_approver(s)?;
     }
     let steps: Vec<Json> = steps.into_iter().take(100_000).collect();
     for st in &steps {

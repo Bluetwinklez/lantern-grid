@@ -8,6 +8,22 @@ use serde_json::Value as Json;
 
 use crate::Trust;
 
+/// Who may approve active content (a macro, a button's file command, a workbook's scripts) in a
+/// session. Set by the host in code, never by a command, so a programmatic caller can't widen it
+/// (like [`crate::links::LinkPolicy`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ApprovalPolicy {
+    /// Only the person approves, by answering the host's prompt: the host runs the answer with
+    /// [`crate::Session::set_host_approval`] on. `approve: true` on `macro.run`/`control.press`,
+    /// `trusted: true` on `automate.runScript` and `automate.trustScripts` from any other caller
+    /// (MCP, the control channel, the CLI) are refused.
+    #[default]
+    HostOnly,
+    /// The host vets every caller itself (an embedding that asks the person on its own): a
+    /// programmatic approval is accepted.
+    Programmatic,
+}
+
 /// Whether a command may run as a macro step.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Policy {

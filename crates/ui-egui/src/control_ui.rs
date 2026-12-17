@@ -161,8 +161,15 @@ fn press_binding(app: &SheetApp, params: &Json) -> Option<String> {
 /// to what the question was about (see [`press_binding`]); any other error shows in a message
 /// box.
 pub fn press(app: &mut SheetApp, params: Json) {
+    press_with(app, params, false);
+}
+
+/// [`press`], for the person's answer to its question when `answered` (an approval it carries
+/// counts: [`SheetApp::run_approved`]).
+fn press_with(app: &mut SheetApp, params: Json, answered: bool) {
     let bound = press_binding(app, &params);
-    let Err(e) = app.run("control.press", params.clone()) else { return };
+    let ran = if answered { app.run_approved("control.press", params.clone()) } else { app.run("control.press", params.clone()) };
+    let Err(e) = ran else { return };
     let (text, choices) = if let Some(q) = approve_text(&e) {
         (q, json!([["Run", {"approve": true}]]))
     } else if let Some(q) = confirm_text(&e) {
@@ -232,7 +239,7 @@ pub fn question_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &m
                 p.insert(k.clone(), v.clone());
             }
         }
-        press(app, params);
+        press_with(app, params, true);
     }
 }
 

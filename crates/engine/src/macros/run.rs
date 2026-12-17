@@ -191,14 +191,22 @@ pub fn approve(s: &mut Session, m: &Macro, doc: u64, asks: &[String], approve: b
     Err(EngineError::Approve(format!("Run macro '{}'? It {}.", m.name, join_and(asks))))
 }
 
-/// Refuses an approval given by a command that another command runs (a script or macro step):
-/// only a call made on its own (the person's answer to the prompt, or the host's call) approves.
+/// Refuses an approval the session's [`super::policy::ApprovalPolicy`] doesn't take: one given by
+/// a command that another command runs (a script or macro step), and, unless the host opted in,
+/// one that isn't the person's answer to the host's prompt (MCP, the control channel, the CLI).
 pub fn check_approver(s: &Session) -> Result<()> {
     if s.depth() > 1 {
         return Err(EngineError::Other("Only a command run on its own can approve a macro, not a step of a script or macro.".into()));
     }
+    if !s.may_approve() {
+        return Err(EngineError::Other(PROMPT_ONLY.into()));
+    }
     Ok(())
 }
+
+/// The error a programmatic approval gets under [`super::policy::ApprovalPolicy::HostOnly`].
+pub const PROMPT_ONLY: &str =
+    "Only the person can approve this, by answering the app's prompt; a programmatic `approve: true` or `trusted: true` is refused.";
 
 fn join_and(items: &[String]) -> String {
     match items {

@@ -9,8 +9,12 @@ thread_local! {
     pub(crate) static HISTORY_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// A session with a blank workbook. Its approvals are accepted as the person's answers (the
+/// host's opt-in), so tests can say `approve: true` for the prompt; the default policy has its
+/// own tests.
 fn s() -> Session {
     let mut s = Session::new();
+    s.approval_policy = crate::macros::policy::ApprovalPolicy::Programmatic;
     s.new_workbook();
     s
 }
@@ -1748,6 +1752,7 @@ fn opened_with_script() -> Session {
         .unwrap();
     let bytes = crate::io::save_bytes(&author.doc().unwrap().wb, "book.xlsx").unwrap();
     let mut s = Session::new();
+    s.approval_policy = crate::macros::policy::ApprovalPolicy::Programmatic;
     s.execute("file.open", json!({"name": "downloaded.xlsx", "base64": crate::io::base64_encode(&bytes)})).unwrap();
     s
 }

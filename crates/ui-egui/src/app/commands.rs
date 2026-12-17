@@ -17,6 +17,16 @@ impl SheetApp {
         r
     }
 
+    /// Runs the person's answer to an approval prompt (Run on a macro's or a button's question,
+    /// Trust Scripts): the engine takes its `approve: true` / `trusted: true` as the person's,
+    /// which it refuses from programmatic callers (MCP, the control channel).
+    pub fn run_approved(&mut self, id: &str, params: Json) -> Result<Json, String> {
+        self.session.set_host_approval(true);
+        let r = self.run(id, params);
+        self.session.set_host_approval(false);
+        r
+    }
+
     pub(super) fn run_command(&mut self, id: &str, params: Json) -> Result<Json, String> {
         #[cfg(not(target_arch = "wasm32"))]
         if self.file_jobs.writing()

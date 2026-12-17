@@ -116,7 +116,11 @@ doesn't exist, a cell outside the grid), is refused before anything runs:
    including a blank one and a token, and the policy is checked again on the parameters as they
    are when the step runs. A macro that touches files, or that came with a workbook opened from
    a file, runs once the person approves it: the call fails with `approve: …` and runs with
-   `approve: true`. Approval lasts for the session, until the macro changes. Every step other
+   `approve: true`. Only the person's answer to the app's prompt approves: by default
+   (`ApprovalPolicy::HostOnly`) an `approve: true` from MCP, the control channel or the CLI, a
+   `trusted: true` on `automate.runScript` and `automate.trustScripts` are refused, and so is any
+   approval given by a step of a script or macro. A host that vets its callers itself can opt in
+   with `ApprovalPolicy::Programmatic`. Approval lasts for the session, until the macro changes. Every step other
    than an approved file step runs inside the file sandbox that scripts use, so no other
    parameter reaches a file either.
 2. **Footprint.** Unless the conflict rule is `overwrite`, the macro first runs in dry-run mode on

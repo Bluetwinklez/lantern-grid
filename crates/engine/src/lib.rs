@@ -562,6 +562,12 @@ pub struct Session {
     /// Whether `link.open` may open web and e-mail addresses without the user's confirmation
     /// (#2181). Host code sets it; no command does.
     pub link_policy: links::LinkPolicy,
+    /// Who may approve macros, buttons' file commands and a workbook's scripts. Host code sets
+    /// it; no command does.
+    pub approval_policy: macros::policy::ApprovalPolicy,
+    /// Set by the host while it runs the person's answer to an approval prompt
+    /// ([`Session::set_host_approval`]).
+    host_approval: bool,
     /// Open undo groups, innermost last.
     groups: Vec<OpenGroup>,
     next_group: u64,
@@ -1114,6 +1120,21 @@ impl Session {
     /// Whether the recording buffer is collecting commands.
     pub fn is_recording(&self) -> bool {
         self.recorder.is_some()
+    }
+
+    /// Marks the commands the host runs next as the person's answer to an approval prompt, until
+    /// it is turned off again: their `approve: true` / `trusted: true` is accepted under
+    /// [`macros::policy::ApprovalPolicy::HostOnly`]. Not a command: only host code that showed the
+    /// person the question may turn it on, and it turns it off right after running the answer.
+    /// Commands run by other commands never approve, whatever this says.
+    pub fn set_host_approval(&mut self, on: bool) {
+        self.host_approval = on;
+    }
+
+    /// Whether a command run now may approve active content: a call made on its own (not a step
+    /// of a script or macro), from the host's prompt or under a host opt-in policy.
+    pub(crate) fn may_approve(&self) -> bool {
+        self.depth <= 1 && (self.host_approval || self.approval_policy == macros::policy::ApprovalPolicy::Programmatic)
     }
 
     /// How many commands are running: 0 between top-level commands, 1 inside one, 2 inside a

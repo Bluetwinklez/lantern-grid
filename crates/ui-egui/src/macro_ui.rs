@@ -113,7 +113,14 @@ pub fn run_macro(app: &mut SheetApp, name: &str) {
 /// Runs a macro command. Errors are shown; a question (approve it, overwrite or move the data in
 /// the way) becomes a prompt whose buttons run it again. `Some` with the result when it ran.
 pub fn call(app: &mut SheetApp, title: &str, id: &str, params: Json) -> Option<Json> {
-    match app.run(id, params.clone()) {
+    call_with(app, title, id, params, false)
+}
+
+/// [`call`], for the person's answer to a question when `answered` (an approval it carries
+/// counts: [`SheetApp::run_approved`]).
+fn call_with(app: &mut SheetApp, title: &str, id: &str, params: Json, answered: bool) -> Option<Json> {
+    let r = if answered { app.run_approved(id, params.clone()) } else { app.run(id, params.clone()) };
+    match r {
         Ok(v) => {
             note_result(app, id, &params, &v);
             Some(v)
@@ -246,7 +253,7 @@ pub fn question_box(app: &mut SheetApp, ctx: &egui::Context) {
                 m.extend(extra.iter().map(|(k, v)| (k.clone(), v.clone())));
             }
             // A second question (approve, then make room) asks again.
-            call(app, &q.title, &q.command, params);
+            call_with(app, &q.title, &q.command, params, true);
         }
         Some(None) => app.macros.question = None,
         None => {}
@@ -406,7 +413,7 @@ pub fn macros_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
         ui.horizontal(|ui| {
             ui.weak("Scripts in this workbook came from a file and are disabled.");
             if ui.button("Trust Scripts").on_hover_text("Let this workbook's scripts run for the rest of this session").clicked() {
-                let _ = app.run("automate.trustScripts", json!({"trusted": true}));
+                let _ = app.run_approved("automate.trustScripts", json!({"trusted": true}));
                 d.result = app.session.run("view.macros", json!({})).ok();
             }
         });

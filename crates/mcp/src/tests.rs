@@ -253,6 +253,34 @@ fn save_and_open_roundtrip() {
     let _ = std::fs::remove_file(path);
 }
 
+/// An agent can't approve a workbook's macro or trust its scripts: the session's default approval
+/// policy leaves that to the person's answer in the app.
+#[test]
+fn an_agent_cannot_approve_a_macro_or_trust_scripts() {
+    let mut s = server();
+    let save = json!({"name": "Theirs", "output": {"onConflict": "overwrite"}, "steps": [{"command": "cell.set", "params": {"cell": "A1", "input": "ran"}}]});
+    ok(&mut s, "execute_command", json!({"command": "macro.save", "params": save}));
+    let script = json!({"name": "Fill", "commands": [{"command": "cell.set", "params": {"cell": "B1", "input": "script"}}]});
+    ok(&mut s, "execute_command", json!({"command": "automate.newScript", "params": script}));
+    let path = tmp("approve.xlsx");
+    let p = path.to_string_lossy().to_string();
+    ok(&mut s, "save_workbook", json!({"path": p}));
+    // Closed and opened again, the workbook comes from a file: its macro asks, its scripts wait.
+    ok(&mut s, "execute_command", json!({"command": "file.close", "params": {"force": true, "document": true}}));
+    ok(&mut s, "open_workbook", json!({"path": p}));
+    for (command, params) in [
+        ("macro.run", json!({"name": "Theirs", "approve": true})),
+        ("automate.runScript", json!({"name": "Fill", "trusted": true})),
+        ("automate.trustScripts", json!({})),
+    ] {
+        let e = fails(&mut s, "execute_command", json!({"command": command, "params": params}));
+        assert!(e.contains("Only the person can approve"), "{command}: {e}");
+    }
+    let v = ok(&mut s, "read_range", json!({"range": "A1:B1"}));
+    assert_eq!(v["values"], json!([[null, null]]), "nothing ran: {v}");
+    let _ = std::fs::remove_file(path);
+}
+
 /// #2255: `parse: false` on `write_range` stores strings as the text they are, so a dd.mm.yyyy
 /// date or a thousands separator survives, and the result names the strings the default read.
 #[test]
