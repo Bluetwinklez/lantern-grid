@@ -3389,6 +3389,46 @@ fn saving_to_an_unknown_extension_is_refused() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// CSV, tab-separated text and HTML keep only the active sheet's values: a save to one of them
+/// that would lose other sheets or formulas is refused (with a question for the person) unless
+/// `keepFormat: true`; one that loses nothing goes ahead.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn a_save_that_would_lose_sheets_or_formulas_asks_first() {
+    use crate::cmd::file::{is_lossy_save, lossy_save_text};
+    let nonce = unique_nonce();
+    let dir = std::env::temp_dir().join(format!("lantern-grid-lossy-save-{}-{nonce}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let mut s = s();
+    s.execute("cell.set", json!({"cell": "A1", "input": "=1+1"})).unwrap();
+    s.execute("home.insertSheet", json!({})).unwrap();
+    for (name, format) in [("book.csv", "CSV"), ("book.tsv", "tab-separated text"), ("book.html", "a web page")] {
+        let path = dir.join(name);
+        for id in ["file.save", "file.saveAs"] {
+            let e = s.execute(id, json!({"path": path})).unwrap_err().to_string();
+            assert!(is_lossy_save(&e), "{id} {name}: {e}");
+            assert!(e.contains("keepFormat: true"), "the hint for programs: {e}");
+            let text = lossy_save_text(&e).unwrap();
+            assert_eq!(text, format!("Saving as {format} keeps only the values of the active sheet, so the other sheets and formulas would be lost."));
+            assert!(!path.exists(), "{name} was written");
+        }
+        s.execute("file.save", json!({"path": path, "keepFormat": true})).unwrap();
+        assert!(path.exists(), "{name}: keepFormat writes it");
+    }
+    // The workbook kinds keep everything, so they never ask.
+    s.execute("file.save", json!({"path": dir.join("book.xlsx")})).unwrap();
+    s.execute("file.save", json!({"path": dir.join("book.lgrid")})).unwrap();
+    // One sheet of plain values loses nothing as CSV.
+    let mut s = self::s();
+    s.execute("cell.set", json!({"cell": "A1", "input": "plain"})).unwrap();
+    s.execute("file.save", json!({"path": dir.join("values.csv")})).unwrap();
+    // Only formulas: still asked about.
+    s.execute("cell.set", json!({"cell": "A2", "input": "=A1"})).unwrap();
+    let e = s.execute("file.save", json!({"path": dir.join("values.csv")})).unwrap_err().to_string();
+    assert_eq!(lossy_save_text(&e).as_deref(), Some("Saving as CSV keeps only the values of the active sheet, so formulas would be lost."));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// An XLSX opened by its content under an unknown extension (`budget.dat`) saves back to its own
 /// file as XLSX; a Save As to another unknown extension is still refused.
 #[test]

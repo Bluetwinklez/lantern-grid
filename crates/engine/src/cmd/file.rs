@@ -10,8 +10,8 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(noundo "file.new", "New Workbook", ["File"], Some("Cmd+N"), "{sample?: \"budget\"|\"sales\"|\"grades\"}", always, new_workbook),
         cmd!(noundo "file.open", "Open…", ["File"], Some("Cmd+O"), "{path} | {name, base64}, plus {password} for a password-protected workbook, {modifyPassword} for one with a password to modify (or {readOnly: true} to open it without; Save then asks for a new file), and {csvAsText?: bool} to keep every csv/tsv/txt field as text, with no number or date conversion (lgrid, json and scjson workbooks, xlsx, xlsm, xls import, xlsb and ods data import, csv, tsv, txt)", always, open),
-        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?} (xlsx by default, with .lgrid/.csv/.tsv/.html/.pdf selected by extension)", has_doc, save),
-        cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path} (.lgrid, .xlsx, .csv, .tsv, .html, or .pdf for a PDF of the active sheet)", has_doc, save_as),
+        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?, keepFormat?: bool} (xlsx by default, with .lgrid/.csv/.tsv/.html/.pdf selected by extension; a csv/tsv/html save that would lose other sheets or formulas is refused unless `keepFormat: true`)", has_doc, save),
+        cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path, keepFormat?: bool} (.lgrid, .xlsx, .csv, .tsv, .html, or .pdf for a PDF of the active sheet); without `path` the dialog opens, suggesting `format` if given", has_doc, save_as),
         cmd!(query "file.saveBytes", "Encode Workbook", [], None, "{format?: xlsx|lgrid|csv|tsv|html} → {name, base64}", has_doc, save_bytes),
         cmd!(noundo "file.close", "Close", ["File"], Some("Cmd+W"), "{force?: bool, document?: bool} (closes the active window, or with `document` the workbook and all its windows; the workbook closes with its last window)", has_doc, close),
         cmd!(noundo "file.exportCsv", "Export as CSV", ["File", "Export"], None, "{path, sheet?, values?: bool} → {path, bytes}: writes the cells as displayed, like Excel's Save As CSV; `values: true` writes raw values instead (full-precision numbers, ISO 8601 dates and times, TRUE/FALSE)", has_doc, |s, p| export(s, p, "csv")),
@@ -210,10 +210,28 @@ fn save(s: &mut Session, p: &Json) -> Result<Json> {
         job.check_destination()?;
         return super::print::export_pdf(s, &json!({"path": job.path}));
     }
+    job.check_format(bool_param(p, "keepFormat").unwrap_or(false))?;
     let result = job.write_workbook(&job.wb)?;
     drop(job);
     Ok(result.apply(s).expect("synchronous save still owns its document revision"))
 }
+
+/// The start of the error a save gets when its format would lose content ([`SaveJob::check_format`]).
+pub const LOSSY_SAVE: &str = "would lose: ";
+
+/// Whether an error (as text) is the one a save gets when its format would lose content.
+pub fn is_lossy_save(e: &str) -> bool {
+    e.contains(LOSSY_SAVE)
+}
+
+/// The person-facing sentence of a lossy-save error ("Saving as CSV keeps … would be lost."),
+/// without the hint for programs.
+pub fn lossy_save_text(e: &str) -> Option<String> {
+    let rest = e.split_once(LOSSY_SAVE)?.1;
+    Some(rest.split_once(LOSSY_HINT).map_or(rest, |(text, _)| text).trim().to_string())
+}
+
+const LOSSY_HINT: &str = " Run again with `keepFormat: true`";
 
 pub fn is_pdf(path: &str) -> bool {
     std::path::Path::new(path).extension().and_then(std::ffi::OsStr::to_str).is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
@@ -251,6 +269,34 @@ impl SaveJob {
             read_only_source: d.read_only_source.clone(),
             saving_in_place,
         }
+    }
+
+    /// Refuses a save whose format (CSV, tab-separated text, a web page) would lose content the
+    /// workbook has (other sheets, formulas), unless `keep_format`: such a save keeps only the
+    /// active sheet's values, so Save must not drop the rest without asking.
+    pub fn check_format(&self, keep_format: bool) -> Result<()> {
+        if keep_format {
+            return Ok(());
+        }
+        let Some(kind) = self.kind else { return Ok(()) };
+        let lost = crate::io::save_losses(&self.wb, kind);
+        if lost.is_empty() {
+            return Ok(());
+        }
+        let format = match kind {
+            crate::io::FileKind::Csv => "CSV",
+            crate::io::FileKind::Tsv => "tab-separated text",
+            _ => "a web page",
+        };
+        let lost = match lost.as_slice() {
+            [one] => (*one).to_string(),
+            [init @ .., last] => format!("{} and {last}", init.join(", ")),
+            [] => String::new(),
+        };
+        Err(EngineError::Other(format!(
+            "{LOSSY_SAVE}Saving as {format} keeps only the values of the active sheet, so {lost} would be lost.{LOSSY_HINT} to keep this format anyway, or save as a workbook (.xlsx or .{}) to keep everything.",
+            crate::io::NATIVE_EXTENSION
+        )))
     }
 
     fn check_destination(&self) -> Result<()> {
@@ -361,7 +407,12 @@ fn distinct_count_fields(wb: &lantern_grid_model::Workbook) -> Vec<(usize, usize
 
 fn save_as(s: &mut Session, p: &Json) -> Result<Json> {
     if str_param(p, "path").is_none() {
-        s.ui_requests.push(crate::UiRequest::Dialog("saveAs".into(), json!({})));
+        // `format` picks the kind the dialog suggests (Save as Workbook after a lossy save).
+        let params = match str_param(p, "format") {
+            Some(f) => json!({"format": f}),
+            None => json!({}),
+        };
+        s.ui_requests.push(crate::UiRequest::Dialog("saveAs".into(), params));
         return ok();
     }
     save(s, p)

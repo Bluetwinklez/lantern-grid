@@ -83,12 +83,25 @@ impl SheetApp {
                     return false;
                 }
                 // Closing depends on the result in this pass.
+                let mut saved = false;
                 if self.session.active().is_some_and(|x| x.path.is_none()) {
                     self.choose_save_as(true, None);
-                } else if let Err(e) = self.run("file.save", json!({})) {
-                    self.alert(e);
+                } else {
+                    match self.run("file.save", json!({})) {
+                        // A save in the workbook's own format settles it, even one (CSV) that
+                        // leaves it marked unsaved because the format can't hold everything.
+                        Ok(_) => saved = true,
+                        // The format would lose sheets or formulas: Save As a workbook instead,
+                        // saying why.
+                        Err(e) if lantern_grid_engine::cmd::file::is_lossy_save(&e) => {
+                            let text = lantern_grid_engine::cmd::file::lossy_save_text(&e).unwrap_or_default();
+                            self.message = Some(("Lantern Grid".into(), format!("{text} Save it as a workbook to keep everything.")));
+                            self.choose_save_as(true, Some("xlsx"));
+                        }
+                        Err(e) => self.alert(e),
+                    }
                 }
-                if self.session.active().is_some_and(|x| !x.is_dirty()) {
+                if saved || self.session.active().is_some_and(|x| !x.is_dirty()) {
                     self.run_or_alert("file.close", json!({"force": true, "document": true}));
                     if quitting {
                         self.continue_quit(ctx);

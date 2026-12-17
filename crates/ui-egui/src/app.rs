@@ -675,6 +675,72 @@ mod lifecycle_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A workbook with a file at `name` in a fresh folder, and that folder.
+    fn with_file(app: &mut SheetApp, test: &str, name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("lantern-grid-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        app.session.active_mut().unwrap().path = Some(path.to_string_lossy().into_owned());
+        (dir, path)
+    }
+
+    #[test]
+    /// Save on a CSV workbook whose other sheets or formulas would be lost asks first: Keep This
+    /// Format writes it, Save as Workbook goes to Save As.
+    fn saving_to_a_lossy_format_asks_keep_or_save_as_workbook() {
+        let mut app = app();
+        app.run("cell.set", serde_json::json!({"cell": "A1", "input": "=1+1"})).unwrap();
+        app.run("home.insertSheet", serde_json::json!({})).unwrap();
+        let (dir, path) = with_file(&mut app, "lossy-save", "data.csv");
+        app.run_or_alert("file.save", serde_json::json!({}));
+        assert!(app.message.is_none(), "{:?}", app.message);
+        let q = app.macros.question.clone().expect("a question");
+        assert!(q.text.contains("would be lost"), "{}", q.text);
+        let labels: Vec<&str> = q.choices.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(labels, ["Keep This Format", "Save as Workbook"]);
+        assert_eq!(q.command, "file.saveAs");
+        assert!(!path.exists(), "nothing was written before the answer");
+        // Keep This Format: the same file, in its format.
+        app.run(&q.command, q.choices[0].1.clone()).unwrap();
+        assert!(path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    /// Quitting: Save on a CSV workbook that loses nothing settles it (it was saved in its own
+    /// format, though CSV keeps it marked unsaved), so the quit goes on instead of asking again.
+    fn quitting_after_a_same_format_save_settles_the_workbook() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.run("cell.set", serde_json::json!({"cell": "A1", "input": "1"})).unwrap();
+        let (dir, path) = with_file(&mut app, "quit-csv", "values.csv");
+        let uid = app.session.active().unwrap().uid;
+        assert!(app.answer_save_changes(SaveAnswer::Save, true, &ctx));
+        assert!(path.exists());
+        assert!(app.session.documents().iter().all(|d| d.uid != uid), "the workbook closed");
+        assert!(app.allow_close, "the quit goes on");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    /// Quitting: Save on a CSV workbook that would lose a sheet goes to Save As and says why; it
+    /// neither writes the CSV nor closes the workbook unsaved.
+    fn quitting_with_a_lossy_save_goes_to_save_as() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.run("cell.set", serde_json::json!({"cell": "A1", "input": "1"})).unwrap();
+        app.run("home.insertSheet", serde_json::json!({})).unwrap();
+        let (dir, path) = with_file(&mut app, "quit-lossy", "values.csv");
+        let uid = app.session.active().unwrap().uid;
+        app.answer_save_changes(SaveAnswer::Save, true, &ctx);
+        assert!(!path.exists());
+        assert!(app.session.documents().iter().any(|d| d.uid == uid && d.is_dirty()), "still open with its changes");
+        assert!(app.message.as_ref().is_some_and(|(_, m)| m.contains("would be lost")), "{:?}", app.message);
+        assert!(!app.allow_close);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn autosave_matches_full_fidelity_kinds_in_any_case() {
         use crate::app::files::autosaves;

@@ -179,9 +179,14 @@ impl SheetApp {
             Ok(false) => {}
             Err(e) => return self.alert(e),
         }
+        let save_params = matches!(id, "file.save" | "file.saveAs").then(|| params.clone());
         match self.run_file_action(id, params) {
             // A refused cell draft already shows its own message (with the rule's title).
             Err(e) if self.message.as_ref().is_some_and(|(_, m)| *m == e) => {}
+            // CSV and the like would lose sheets or formulas: ask before writing.
+            Err(e) if save_params.is_some() && lantern_grid_engine::cmd::file::is_lossy_save(&e) => {
+                self.ask_lossy_save(save_params.as_ref().unwrap_or(&Json::Null), &e);
+            }
             Err(e) => self.alert(e),
             Ok(_) => {}
         }

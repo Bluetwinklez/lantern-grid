@@ -225,6 +225,8 @@ impl SheetApp {
         let doc = self.session.doc().map_err(|e| e.to_string())?;
         let uid = doc.uid;
         let job = SaveJob::new(doc, path).map_err(|e| e.to_string())?;
+        // A format that would lose content asks first ([`SheetApp::ask_lossy_save`]).
+        job.check_format(params.get("keepFormat").and_then(Json::as_bool) == Some(true)).map_err(|e| e.to_string())?;
         let job = Background::start("workbook-save", move || job.write().map(WriteResult::Save)).map_err(|e| e.to_string())?;
         self.file_jobs.write = Some(PendingWrite { id, params: params.clone(), autosave, doc: uid, job });
         self.wake_background_logic = true;
@@ -372,6 +374,26 @@ impl SheetApp {
             // Keep checking even when no input arrives while the window is hidden.
             ctx.request_repaint_after(std::time::Duration::from_secs(2));
         }
+    }
+
+    /// A save refused because its format (CSV, text, a web page) would lose the workbook's other
+    /// sheets or formulas (`e`): asks "Keep This Format" (the same save with `keepFormat: true`)
+    /// or "Save as Workbook" (Save As, suggesting .xlsx). `params` are the refused save's.
+    pub(crate) fn ask_lossy_save(&mut self, params: &Json, e: &str) {
+        let active = self.session.active().map(|d| (d.uid, d.path.clone()));
+        let Some((doc, own_path)) = active else { return self.alert(e.to_string()) };
+        let Some(path) = params.get("path").and_then(Json::as_str).map(str::to_string).or(own_path) else {
+            return self.alert(e.to_string());
+        };
+        let text = lantern_grid_engine::cmd::file::lossy_save_text(e).unwrap_or_else(|| clean_error(e));
+        self.macros.question = Some(crate::macro_ui::Question {
+            doc,
+            title: "Keep This Format?".into(),
+            text: format!("{text} Keep this format, or save as a workbook to keep everything?"),
+            command: "file.saveAs".into(),
+            params: json!({}),
+            choices: vec![("Keep This Format".into(), json!({"path": path, "keepFormat": true})), ("Save as Workbook".into(), json!({"format": "xlsx"}))],
+        });
     }
 
     /// AutoSave's save on the UI thread (a debug session, the web build), with its outcome noted.

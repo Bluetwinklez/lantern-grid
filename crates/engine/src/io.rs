@@ -553,6 +553,23 @@ pub fn save_bytes_as(wb: &Workbook, path: &str, kind: FileKind) -> Result<Vec<u8
     }
 }
 
+/// What saving `wb` as `kind` would leave out, in words ("the other sheets", "formulas"): empty
+/// for the kinds that keep the whole workbook. CSV, tab-separated text and HTML keep only the
+/// active sheet's values.
+pub fn save_losses(wb: &Workbook, kind: FileKind) -> Vec<&'static str> {
+    if !matches!(kind, FileKind::Csv | FileKind::Tsv | FileKind::Html) {
+        return Vec::new();
+    }
+    let mut lost = Vec::new();
+    if wb.sheets.len() > 1 {
+        lost.push("the other sheets");
+    }
+    if wb.sheets.iter().any(|sh| sh.cells.iter().any(|(_, c)| c.formula.is_some() || c.py.is_some())) {
+        lost.push("formulas");
+    }
+    lost
+}
+
 /// [`save_bytes`] for the file at `path`: relative paths to linked workbooks are rewritten for
 /// its folder, so they still name the same files.
 pub fn save_file_bytes(wb: &Workbook, path: &str) -> Result<Vec<u8>> {

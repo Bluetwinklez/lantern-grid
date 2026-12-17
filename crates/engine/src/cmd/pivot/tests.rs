@@ -2060,7 +2060,7 @@ fn saving_a_distinct_count_pivot_as_xlsx_says_only_lantern_grid_reads_it() {
 
     s.execute("pivot.valueSettings", json!({"index": 0, "func": "distinctCount"})).unwrap();
     s.execute("file.saveBytes", json!({"format": "csv"})).unwrap();
-    s.execute("file.saveAs", json!({"path": dir.join("book.csv")})).unwrap();
+    s.execute("file.saveAs", json!({"path": dir.join("book.csv"), "keepFormat": true})).unwrap();
     assert_eq!(notices(&mut s), 0, "only an .xlsx file stores the marker");
     s.execute("file.saveAs", json!({"path": dir.join("book.xlsx")})).unwrap();
     assert_eq!(notices(&mut s), 1);

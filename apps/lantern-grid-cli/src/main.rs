@@ -484,7 +484,8 @@ fn run(args: &[String]) -> Result<(), String> {
         }
     }
     if let Some(out) = a.opt("out") {
-        let r = exec(&mut s, "file.save", json!({"path": out}))?;
+        // `--out` names the format: a .csv keeps only the active sheet's values, as asked.
+        let r = exec(&mut s, "file.save", json!({"path": out, "keepFormat": true}))?;
         eprintln!("wrote {out} ({} bytes)", r["bytes"]);
     }
     for (name, range) in &a.opts {
