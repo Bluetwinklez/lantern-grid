@@ -364,6 +364,7 @@ impl WrittenSave {
             d.distinct_disclosed = fields;
             notice
         });
+        let clean = self.source.is_some();
         if let Some(file) = self.source {
             // Set the new CELL("filename") source before taking the clean snapshot.
             if d.wb.source_path != file {
@@ -371,6 +372,10 @@ impl WrittenSave {
             }
             d.saved = d.wb.clone();
             d.path = Some(self.path.clone());
+        }
+        // Saved in full: its recovery copy is no longer needed.
+        if clean {
+            s.discard_recovery(self.document);
         }
         if distinct_notice {
             s.ui_requests.push(crate::UiRequest::Message(DISTINCT_COUNT_NOTICE.into()));

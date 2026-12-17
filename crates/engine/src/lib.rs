@@ -24,6 +24,7 @@ pub mod pivot;
 pub mod pivot_calc;
 pub mod recent;
 pub mod record;
+pub mod recovery;
 pub mod sample;
 pub mod selection;
 pub mod tables;
@@ -565,6 +566,11 @@ pub struct Session {
     /// Who may approve macros, buttons' file commands and a workbook's scripts. Host code sets
     /// it; no command does.
     pub approval_policy: macros::policy::ApprovalPolicy,
+    /// Where recovery copies of unsaved workbooks are kept ([`recovery`]): set by the host (the
+    /// app data folder); `None` keeps none.
+    pub recovery_dir: Option<std::path::PathBuf>,
+    /// Each open workbook's recovery id (by `DocState::uid`), once it has a copy.
+    recovery_ids: std::collections::HashMap<u64, String>,
     /// Set by the host while it runs the person's answer to an approval prompt
     /// ([`Session::set_host_approval`]).
     host_approval: bool,
@@ -644,6 +650,8 @@ impl Session {
     pub fn close_document(&mut self, i: usize) {
         if i < self.docs.len() {
             let d = self.docs.remove(i);
+            // Closed on purpose: its recovery copy goes too.
+            self.discard_recovery(d.uid);
             self.groups.retain(|g| g.doc != d.uid);
             // A macro being debugged in this workbook ends with it; its group just went.
             if self.macro_debug.as_ref().is_some_and(|m| m.doc == d.uid) {
