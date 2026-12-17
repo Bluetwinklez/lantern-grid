@@ -363,7 +363,7 @@ fn the_debugger_runs_on_its_own_and_is_never_recorded() {
     s.execute("automate.newScript", json!({"name": "S", "commands": commands})).unwrap();
     let after_script = s.doc().unwrap().wb.clone();
     let e = s.execute("automate.runScript", json!({"name": "S"})).unwrap_err().to_string();
-    assert!(e.contains("runs on its own"), "{e}");
+    assert!(e.contains("can't run `macro.debug`"), "{e}");
     assert!(s.macro_debug.is_none());
     assert!(Arc::ptr_eq(&s.doc().unwrap().wb, &after_script));
     assert!(!s.in_group(s.doc().unwrap().uid));
@@ -1931,14 +1931,13 @@ fn a_recorded_script_run_leaves_out_the_steps_a_macro_may_not_run() {
     let mut s = s();
     let steps = json!([
         {"command": "cell.set", "params": {"cell": "B1", "input": "kept"}},
-        {"command": "app.commands", "params": {}},
-        {"command": "macro.list", "params": {}}
+        {"command": "app.commands", "params": {}}
     ]);
     s.execute("automate.newScript", json!({"name": "Mixed", "commands": steps})).unwrap();
     s.execute("macro.record", json!({"relative": false})).unwrap();
     s.execute("automate.runScript", json!({"name": "Mixed"})).unwrap();
     let r = s.execute("macro.record", json!({"stop": true, "name": "Rec"})).unwrap();
-    assert_eq!(r["skipped"], json!(["app.commands", "macro.list"]));
+    assert_eq!(r["skipped"], json!(["app.commands"]));
     assert_eq!(recorded(&mut s, "Rec"), ["cell.set {\"cell\":\"B1\",\"input\":\"kept\"}"]);
     s.execute("macro.run", json!({"name": "Rec", "onConflict": "overwrite"})).unwrap();
 }
@@ -2514,4 +2513,35 @@ fn a_step_that_deletes_a_form_control_after_a_partial_footprint_is_caught() {
     }
     s.execute("macro.run", json!({"name": "Drop", "inputs": "A1", "overwrite": true})).unwrap();
     assert!(s.doc().unwrap().wb.active().unwrap().controls.is_empty());
+}
+
+/// A "trusted" script can't pre-approve a macro (or a button's command) for a later run: scripts
+/// refuse `macro.*` and `control.press` steps, and an approval given by a nested call is refused.
+#[test]
+fn a_trusted_script_cannot_approve_a_macro() {
+    let mut s = s();
+    let mut wb = lantern_grid_model::Workbook::new();
+    wb.macros.push(crate::macros::parse_macro(&json!({"name": "Theirs", "output": {"onConflict": "overwrite"}, "steps": [{"command": "cell.set", "params": {"cell": "A1", "input": "ran"}}]})).unwrap());
+    let bytes = serde_json::to_vec(&wb).unwrap();
+    s.execute("file.open", json!({"name": "theirs.json", "base64": crate::io::base64_encode(&bytes)})).unwrap();
+    for step in [
+        json!({"command": "macro.run", "params": {"name": "Theirs", "approve": true}}),
+        json!({"command": "macro.check", "params": {"name": "Theirs"}}),
+        json!({"command": "control.press", "params": {"id": 1, "approve": true}}),
+    ] {
+        s.execute("automate.newScript", json!({"name": "Approve", "commands": [step.clone()]})).unwrap();
+        s.execute("automate.trustScripts", json!({})).unwrap();
+        let e = s.execute("automate.runScript", json!({"name": "Approve", "trusted": true})).unwrap_err().to_string();
+        assert!(e.contains("can't run"), "{step}: {e}");
+        assert!(s.macro_approvals.is_empty(), "{step}");
+    }
+    assert!(v(&s, "A1").is_empty());
+    // Past the script's check, a nested call's approval is refused too.
+    let e = s.execute_nested("macro.run", json!({"name": "Theirs", "approve": true})).unwrap_err().to_string();
+    assert!(e.contains("Only a command run on its own can approve"), "{e}");
+    assert!(s.macro_approvals.is_empty());
+    assert!(v(&s, "A1").is_empty());
+    // A call made on its own still approves.
+    s.execute("macro.run", json!({"name": "Theirs", "approve": true})).unwrap();
+    assert_eq!(s.macro_approvals.len(), 1);
 }

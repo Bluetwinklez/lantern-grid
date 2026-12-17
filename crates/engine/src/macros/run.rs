@@ -184,10 +184,20 @@ pub fn approve(s: &mut Session, m: &Macro, doc: u64, asks: &[String], approve: b
         return Ok(());
     }
     if approve {
+        check_approver(s)?;
         s.macro_approvals.insert(key);
         return Ok(());
     }
     Err(EngineError::Approve(format!("Run macro '{}'? It {}.", m.name, join_and(asks))))
+}
+
+/// Refuses an approval given by a command that another command runs (a script or macro step):
+/// only a call made on its own (the person's answer to the prompt, or the host's call) approves.
+pub fn check_approver(s: &Session) -> Result<()> {
+    if s.depth() > 1 {
+        return Err(EngineError::Other("Only a command run on its own can approve a macro, not a step of a script or macro.".into()));
+    }
+    Ok(())
 }
 
 fn join_and(items: &[String]) -> String {

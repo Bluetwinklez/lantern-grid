@@ -57,7 +57,7 @@ pub(crate) fn has_scripts(wb: &Workbook) -> bool {
 /// Why a script step is refused, whatever the workbook's trust: scripts stay inside the
 /// workbook. Anything that reads or writes files (`file.*`, or any `path` parameter: Get Data,
 /// From Text/CSV, Insert Picture) or leaves the app (`link.*` opens URLs) is the caller's to run
-/// directly, not a stored script's. (Nested `automate.*` steps are skipped.) This check goes by
+/// directly, not a stored script's, and so are macros (`macro.*`, `control.press`). (Nested `automate.*` steps are skipped.) This check goes by
 /// command id and parameter name, so it is only the up-front refusal: the steps also run inside
 /// an [`crate::io::ScriptSandbox`] (file access refused whatever the parameter is called) and
 /// [`run_script`] drops any `OpenUrl` request a step raises.
@@ -69,6 +69,12 @@ fn denied_script_step(id: &str, params: &Json) -> Option<String> {
     // point every later step at another open document, so those are refused too.
     if id.starts_with("window.") || matches!(id, "view.switchWindows" | "view.newWindow" | "view.hideWindow" | "view.unhideWindow") {
         return Some(format!("scripts can't run `{id}`: it reaches outside the workbook"));
+    }
+    // A script never runs, approves, records or debugs a macro, and never presses a button
+    // (which runs one): a "trusted" script could otherwise pre-approve a file-writing macro
+    // that a later button press runs without asking.
+    if id.starts_with("macro.") || id == "control.press" {
+        return Some(format!("scripts can't run `{id}`: scripts don't run macros or press buttons"));
     }
     if params.get("path").is_some() {
         return Some(format!("scripts can't pass a file `path` to `{id}`"));

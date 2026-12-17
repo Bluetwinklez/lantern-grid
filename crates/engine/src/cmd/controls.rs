@@ -552,6 +552,7 @@ fn press(s: &mut Session, p: &Json) -> Result<Json> {
                     if bool_param(p, "approve") != Some(true) {
                         return Err(EngineError::Approve(format!("Run {id} from '{name}'? It {why}{}.", path_note(&params))));
                     }
+                    crate::macros::run::check_approver(s)?;
                     s.macro_approvals.insert(key);
                 }
             }
