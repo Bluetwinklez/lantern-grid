@@ -23,6 +23,8 @@ struct PendingWrite {
     id: &'static str,
     params: Json,
     autosave: bool,
+    /// The workbook (`DocState::uid`) being written.
+    doc: u64,
     job: Background<EngineResult<WriteResult>>,
 }
 
@@ -140,7 +142,10 @@ impl SheetApp {
             match outcome {
                 Ok(Ok(result)) => {
                     match result {
-                        WriteResult::Save(written) => written.finish(&mut self.session, pending.id, pending.params),
+                        WriteResult::Save(written) => {
+                            written.finish(&mut self.session, pending.id, pending.params);
+                            self.autosave_succeeded(pending.doc);
+                        }
                         WriteResult::Export(written) => written.finish(&mut self.session),
                     }
                     // AutoSave previously left engine requests for the next regular command.
@@ -150,7 +155,8 @@ impl SheetApp {
                 }
                 Ok(Err(e)) if !pending.autosave => self.alert(e.to_string()),
                 Err(e) if !pending.autosave => self.alert(e.into()),
-                _ => {}
+                Ok(Err(e)) => self.autosave_failed(pending.doc, e.to_string()),
+                Err(e) => self.autosave_failed(pending.doc, e.to_string()),
             }
         }
     }
@@ -185,7 +191,8 @@ impl SheetApp {
                 self.settle_drafts()?;
                 let job = ExportJob::new(&self.session, export, params).map_err(|e| e.to_string())?;
                 let job = Background::start("workbook-export", move || job.write().map(WriteResult::Export)).map_err(|e| e.to_string())?;
-                self.file_jobs.write = Some(PendingWrite { id: export, params: Json::Null, autosave: false, job });
+                let doc = self.session.active().map_or(0, |d| d.uid);
+                self.file_jobs.write = Some(PendingWrite { id: export, params: Json::Null, autosave: false, doc, job });
                 self.wake_background_logic = true;
                 return Ok(());
             }
@@ -215,9 +222,11 @@ impl SheetApp {
         }
         let path = path.to_string();
         self.store_view_state();
-        let job = SaveJob::new(self.session.doc().map_err(|e| e.to_string())?, path).map_err(|e| e.to_string())?;
+        let doc = self.session.doc().map_err(|e| e.to_string())?;
+        let uid = doc.uid;
+        let job = SaveJob::new(doc, path).map_err(|e| e.to_string())?;
         let job = Background::start("workbook-save", move || job.write().map(WriteResult::Save)).map_err(|e| e.to_string())?;
-        self.file_jobs.write = Some(PendingWrite { id, params: params.clone(), autosave, job });
+        self.file_jobs.write = Some(PendingWrite { id, params: params.clone(), autosave, doc: uid, job });
         self.wake_background_logic = true;
         Ok(true)
     }
@@ -270,6 +279,18 @@ impl SheetApp {
             };
             self.notice = Some(Notice { text, kind: NoticeKind::Info, action: None });
         }
+        // Saving it now could replace the original with a reduced copy: AutoSave waits for the
+        // person to save it.
+        if let Some(d) = self.session.active() {
+            let (uid, saved) = (d.uid, d.saved.clone());
+            self.grid.autosave_paused.retain(|(u, _)| *u != uid);
+            self.grid.autosave_paused.push((uid, saved));
+            if self.ui.autosave
+                && let Some(n) = self.notice.as_mut()
+            {
+                n.text = format!("{} {}", n.text, self.ui.language.tr(AUTOSAVE_PAUSED));
+            }
+        }
     }
 
     /// The open windows in order, for the Switch Windows lists.
@@ -320,7 +341,13 @@ impl SheetApp {
     /// `logic` so a hidden or logic-only frame still saves; the monotonic timestamp check keeps a
     /// forced hidden UI pass from saving the same change twice.
     pub(super) fn autosave(&mut self, ctx: &egui::Context) {
-        let dirty_xlsx = self.session.active().is_some_and(|d| d.is_dirty() && d.path.as_deref().is_some_and(|p| p.ends_with(".xlsx")));
+        // A pause lasts until the workbook is saved (its saved state changes) or closed.
+        let docs = self.session.documents();
+        self.grid.autosave_paused.retain(|(uid, saved)| docs.iter().any(|d| d.uid == *uid && std::sync::Arc::ptr_eq(&d.saved, saved)));
+        let dirty_xlsx = self
+            .session
+            .active()
+            .is_some_and(|d| d.is_dirty() && d.path.as_deref().is_some_and(autosaves) && !self.autosave_paused(d.uid));
         let now = crate::monotonic_ms();
         let autosave_due =
             self.ui.autosave && self.editor.is_none() && self.text_box_editor.is_none() && now - self.grid.last_autosave > 2000.0 && dirty_xlsx;
@@ -332,21 +359,61 @@ impl SheetApp {
             match self.queue_disk_save("file.save", &json!({}), true) {
                 Ok(true) => ctx.request_repaint(),
                 // A debug session keeps the regular command's lock and error.
-                Ok(false) => {
-                    self.store_view_state();
-                    let _ = self.session.run("file.save", json!({}));
+                Ok(false) => self.autosave_now(),
+                Err(e) => {
+                    let uid = self.session.active().map_or(0, |d| d.uid);
+                    self.autosave_failed(uid, e);
+                    ctx.request_repaint_after(std::time::Duration::from_secs(2));
                 }
-                Err(_) => ctx.request_repaint_after(std::time::Duration::from_secs(2)),
             }
             #[cfg(target_arch = "wasm32")]
-            {
-                self.store_view_state();
-                let _ = self.session.run("file.save", json!({}));
-            }
+            self.autosave_now();
         } else if self.ui.autosave && dirty_xlsx {
             // Keep checking even when no input arrives while the window is hidden.
             ctx.request_repaint_after(std::time::Duration::from_secs(2));
         }
+    }
+
+    /// AutoSave's save on the UI thread (a debug session, the web build), with its outcome noted.
+    fn autosave_now(&mut self) {
+        self.store_view_state();
+        let uid = self.session.active().map_or(0, |d| d.uid);
+        match self.session.run("file.save", json!({})) {
+            Ok(_) => self.autosave_succeeded(uid),
+            Err(e) => self.autosave_failed(uid, e),
+        }
+    }
+
+    /// Whether AutoSave is waiting for the person to save workbook `uid` (opened with warnings).
+    pub fn autosave_paused(&self, uid: u64) -> bool {
+        self.session.documents().iter().any(|d| {
+            d.uid == uid && self.grid.autosave_paused.iter().any(|(u, saved)| *u == uid && std::sync::Arc::ptr_eq(&d.saved, saved))
+        })
+    }
+
+    /// Why AutoSave could not save the active workbook, while it keeps failing.
+    pub fn autosave_failure(&self) -> Option<&str> {
+        let uid = self.session.active()?.uid;
+        self.grid.autosave_failed.as_ref().filter(|(u, _)| *u == uid).map(|(_, why)| why.as_str())
+    }
+
+    /// A save of workbook `uid` went through: AutoSave is no longer failing for it.
+    fn autosave_succeeded(&mut self, uid: u64) {
+        if self.grid.autosave_failed.as_ref().is_some_and(|(u, _)| *u == uid) {
+            self.grid.autosave_failed = None;
+        }
+    }
+
+    /// AutoSave could not save workbook `uid`: the switch shows it failing and, the first time,
+    /// an info bar says why (it keeps trying, so later failures don't stack messages).
+    fn autosave_failed(&mut self, uid: u64, why: String) {
+        let why = clean_error(&why);
+        let first = self.grid.autosave_failed.as_ref().is_none_or(|(u, _)| *u != uid);
+        if first {
+            let text = self.ui.language.tr_fill(AUTOSAVE_FAILED, &[("error", why.as_str())]);
+            self.notice = Some(Notice { text, kind: NoticeKind::Warning, action: None });
+        }
+        self.grid.autosave_failed = Some((uid, why));
     }
 
     /// Flip AutoSave (title-bar switch / Options ▸ Save). Persisted with the other UI
@@ -354,4 +421,16 @@ impl SheetApp {
     pub fn toggle_autosave(&mut self) {
         self.ui.autosave = !self.ui.autosave;
     }
+}
+
+/// Appended to the open warnings while AutoSave is on.
+pub(crate) const AUTOSAVE_PAUSED: &str = "AutoSave is paused for this workbook until you save it.";
+/// The info bar after AutoSave's first failure to save a workbook.
+pub(crate) const AUTOSAVE_FAILED: &str = "AutoSave couldn't save this workbook: {error} Your latest changes are not saved yet.";
+
+/// Whether AutoSave saves a workbook kept at `path`: the full-fidelity kinds (`.xlsx`, `.xlsm`,
+/// the native `.lgrid`), whatever the case of the extension.
+pub(crate) fn autosaves(path: &str) -> bool {
+    let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    matches!(ext.as_deref(), Some("xlsx" | "xlsm")) || ext.as_deref() == Some(lantern_grid_engine::io::NATIVE_EXTENSION)
 }

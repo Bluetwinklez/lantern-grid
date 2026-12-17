@@ -594,6 +594,98 @@ mod lifecycle_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Runs logic ticks until no file work is pending, with AutoSave's 2-second wait behind it.
+    fn tick_autosave(ctx: &egui::Context, app: &mut SheetApp) {
+        app.grid.last_autosave = monotonic_ms() - 3000.0;
+        let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while app.file_work_pending() {
+                assert!(std::time::Instant::now() < deadline, "autosave did not complete");
+                let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
+    }
+
+    #[test]
+    /// A save AutoSave can't make (here: the folder is gone) is not swallowed: the switch shows
+    /// AutoSave failing and an info bar says why, once; a later save clears the failing state.
+    fn a_failed_autosave_is_shown_not_swallowed() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        let dir = std::env::temp_dir().join(format!("lantern-grid-autosave-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("missing folder").join("book.xlsx");
+        app.run("cell.set", serde_json::json!({"cell": "A1", "input": "42"})).unwrap();
+        app.ui.autosave = true;
+        app.session.active_mut().unwrap().path = Some(path.to_string_lossy().into_owned());
+        assert!(app.autosave_failure().is_none());
+
+        tick_autosave(&ctx, &mut app);
+        assert!(!path.exists());
+        assert!(app.session.active().unwrap().is_dirty(), "nothing was saved");
+        assert!(app.autosave_failure().is_some_and(|why| !why.is_empty()), "the switch shows AutoSave failing");
+        let notice = app.notice.clone().expect("an info bar says AutoSave failed");
+        assert_eq!(notice.kind, NoticeKind::Warning);
+        assert!(notice.text.starts_with("AutoSave couldn't save this workbook"), "{}", notice.text);
+        // It keeps trying without stacking messages; once the folder is back it saves and stops failing.
+        app.notice = None;
+        tick_autosave(&ctx, &mut app);
+        assert!(app.notice.is_none(), "one message per failing workbook");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        tick_autosave(&ctx, &mut app);
+        assert!(path.exists() && !app.session.active().unwrap().is_dirty());
+        assert!(app.autosave_failure().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    /// A workbook opened with warnings ("N items handled differently") is not auto-saved over
+    /// its original until the person saves it; after that save AutoSave goes on as usual.
+    fn autosave_waits_for_an_explicit_save_after_open_warnings() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        let dir = std::env::temp_dir().join(format!("lantern-grid-autosave-warned-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Original.XLSX");
+        app.ui.autosave = true;
+        app.session.active_mut().unwrap().path = Some(path.to_string_lossy().into_owned());
+        app.show_open_warnings(&serde_json::json!({"warnings": ["Pivot caches were rebuilt."]}));
+        assert!(app.notice.as_ref().is_some_and(|n| n.text.contains(crate::app::files::AUTOSAVE_PAUSED)));
+        let uid = app.session.active().unwrap().uid;
+        assert!(app.autosave_paused(uid));
+        app.run("cell.set", serde_json::json!({"cell": "A1", "input": "edited"})).unwrap();
+
+        tick_autosave(&ctx, &mut app);
+        assert!(!path.exists(), "AutoSave left the original alone");
+        assert!(app.session.active().unwrap().is_dirty());
+        assert!(app.autosave_paused(uid));
+
+        // The person saves: the pause ends, and the next change is auto-saved (an upper-case
+        // extension counts).
+        app.run("file.save", serde_json::json!({})).unwrap();
+        assert!(path.exists() && !app.session.active().unwrap().is_dirty());
+        app.run("cell.set", serde_json::json!({"cell": "A2", "input": "more"})).unwrap();
+        tick_autosave(&ctx, &mut app);
+        assert!(!app.autosave_paused(uid));
+        assert!(!app.session.active().unwrap().is_dirty(), "AutoSave saved the next change");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn autosave_matches_full_fidelity_kinds_in_any_case() {
+        use crate::app::files::autosaves;
+        for p in ["a.xlsx", "B.XLSX", "c.Xlsm", "d.lgrid", "E.LGRID"] {
+            assert!(autosaves(p), "{p}");
+        }
+        for p in ["a.csv", "b.TXT", "c.html", "d.xls", "e.ods", "xlsx", "f.xlsx.bak"] {
+            assert!(!autosaves(p), "{p}");
+        }
+    }
+
     #[test]
     /// The title is sent on the first tick and after a rename, but not on every unchanged frame.
     fn a_logic_only_tick_updates_the_title_once_per_change() {

@@ -51,12 +51,20 @@ pub fn title_bar(app: &mut SheetApp, ui: &mut Ui) {
             // AutoSave toggle (saves after each change when the workbook has a file).
             ui.label(egui::RichText::new(app.ui.language.tr("AutoSave")).font(theme::ui_font(12.5)).color(t.text_dim));
             let on = app.ui.autosave;
+            // On but failing to save the active workbook: the switch turns the danger colour and
+            // says why, so a failing AutoSave never looks like a working one.
+            let failure = if on { app.autosave_failure().map(str::to_string) } else { None };
+            let fill = if failure.is_some() { t.danger } else { t.accent };
             let (r, resp) = ui.allocate_exact_size(vec2(30.0, 16.0), Sense::click());
-            ui.painter().rect_filled(r, 8.0, if on { t.accent } else { Color32::TRANSPARENT });
-            ui.painter().rect_stroke(r, 8.0, Stroke::new(1.0, if on { t.accent } else { t.text_dim }), StrokeKind::Inside);
+            ui.painter().rect_filled(r, 8.0, if on { fill } else { Color32::TRANSPARENT });
+            ui.painter().rect_stroke(r, 8.0, Stroke::new(1.0, if on { fill } else { t.text_dim }), StrokeKind::Inside);
             let knob = if on { pos2(r.right() - 8.0, r.center().y) } else { pos2(r.left() + 8.0, r.center().y) };
             ui.painter().circle_filled(knob, 5.0, if on { t.on_accent } else { t.text_dim });
-            if resp.on_hover_text(app.ui.language.tr("AutoSave: save after every change (workbooks saved to a file)")).clicked() {
+            let hover = match &failure {
+                Some(why) => app.ui.language.tr_fill("AutoSave is failing: {error}", &[("error", why.as_str())]),
+                None => app.ui.language.tr("AutoSave: save after every change (workbooks saved to a file)").to_string(),
+            };
+            if resp.on_hover_text(hover).clicked() {
                 app.toggle_autosave();
             }
             ui.add_space(6.0);

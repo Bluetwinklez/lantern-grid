@@ -354,6 +354,12 @@ pub struct GridState {
     pub last_click: Option<(CellRef, f64)>,
     pub hover_cell: Option<CellRef>,
     pub last_autosave: f64,
+    /// Workbooks opened with warnings (their uid, and their saved state then): AutoSave leaves
+    /// them alone until the person saves them, so it never replaces the original with a reduced
+    /// copy on its own.
+    pub autosave_paused: Vec<(u64, Arc<Workbook>)>,
+    /// The workbook AutoSave last failed to save, and why; cleared by its next successful save.
+    pub autosave_failed: Option<(u64, String)>,
     pub last_border: String,
     pub last_fill: String,
     pub last_font_color: String,
