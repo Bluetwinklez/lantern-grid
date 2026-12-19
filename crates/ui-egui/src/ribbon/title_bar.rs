@@ -64,6 +64,8 @@ pub fn title_bar(app: &mut SheetApp, ui: &mut Ui) {
                 Some(why) => app.ui.language.tr_fill("AutoSave is failing: {error}", &[("error", why.as_str())]),
                 None => app.ui.language.tr("AutoSave: save after every change (workbooks saved to a file)").to_string(),
             };
+            let autosave_label = app.ui.language.tr("AutoSave");
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, autosave_label));
             if resp.on_hover_text(hover).clicked() {
                 app.toggle_autosave();
             }

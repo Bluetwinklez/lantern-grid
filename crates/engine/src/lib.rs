@@ -195,6 +195,8 @@ pub struct DocState {
     pub undo: Vec<HistoryEntry>,
     pub redo: Vec<HistoryEntry>,
     pub path: Option<String>,
+    /// Disk origin (also for imports without a Save target) and its last known modification time.
+    disk_source: Option<(String, Option<std::time::SystemTime>)>,
     pub saved: Arc<Workbook>,
     pub revision: u64,
     /// Identifies this open workbook for the rest of the session: it never changes while the
@@ -205,8 +207,7 @@ pub struct DocState {
     pub sheet_selections: Vec<Selection>,
     /// Allow Edit Ranges unlocked with their password in this session: (sheet name, title).
     pub unlocked_ranges: Vec<(String, String)>,
-    /// The format `path`'s content was recognised as when its extension doesn't name one (an
-    /// XLSX called `budget.dat`): Save writes it back in that format.
+    /// The format read on open or written to the current path on a full-fidelity save.
     pub content_kind: Option<io::FileKind>,
     /// The file a read-only open came from (`readOnly` on a workbook with a password to modify).
     /// Save never writes over it, so the reservation holds; Save As to another file still works.
@@ -363,6 +364,7 @@ impl DocState {
             undo: vec![],
             redo: vec![],
             path,
+            disk_source: None,
             revision: 1,
             uid: NEXT_UID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             title,
@@ -766,6 +768,7 @@ impl Session {
         // touch log open; the panic branch puts both back.
         let paused_before = self.journal_paused;
         let params = if params.is_null() { Json::Object(Default::default()) } else { params };
+        cmd::validate_params(id, &params)?;
         let (first_group, group_epoch) = (self.next_group, self.group_epoch);
         // Whether a group was open on the document before the command, and how long its history was.
         let start = before.as_ref().and_then(|(uid, ..)| self.docs.iter().find(|d| d.uid == *uid).map(|d| (self.in_group(*uid), d.undo.len())));

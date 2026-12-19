@@ -93,7 +93,9 @@ pub(super) fn print(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &m
             dim(ui, &format!("{sheet} · {range}"));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.add_enabled(bs.preview_page > 0, egui::Button::new("◀")).on_hover_text(lang.tr("Previous page")).clicked() {
+                let prev = ui.add_enabled(bs.preview_page > 0, egui::Button::new("◀")).on_hover_text(lang.tr("Previous page"));
+                prev.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, bs.preview_page > 0, lang.tr("Previous page")));
+                if prev.clicked() {
                     bs.preview_page = bs.preview_page.saturating_sub(1);
                 }
                 let text = lang
@@ -101,7 +103,9 @@ pub(super) fn print(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &m
                     .replace("{page}", &(bs.preview_page + 1).to_string())
                     .replace("{pages}", &pages.len().to_string());
                 ui.label(text);
-                if ui.add_enabled(bs.preview_page < last, egui::Button::new("▶")).on_hover_text(lang.tr("Next page")).clicked() {
+                let next = ui.add_enabled(bs.preview_page < last, egui::Button::new("▶")).on_hover_text(lang.tr("Next page"));
+                next.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, bs.preview_page < last, lang.tr("Next page")));
+                if next.clicked() {
                     bs.preview_page = (bs.preview_page + 1).min(last);
                 }
             });

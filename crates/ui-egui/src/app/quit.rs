@@ -4,16 +4,21 @@ use lantern_ui::shell::embed::CloseDecision;
 use super::{SaveAnswer, SheetApp, json};
 
 impl SheetApp {
+    pub(crate) fn close_blocked(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.file_jobs.writing() {
+            return true;
+        }
+        self.printing.busy()
+    }
+
     /// The root window was asked to close (the close button, Alt+F4, the OS quitting the app): whether it closes
-    /// now. A running print job holds it. With a native window per workbook the close is that window's
+    /// now. A running write or print job holds it. With a native window per workbook the close is that window's
     /// ([`crate::doc_windows`]) unless the app is quitting. Otherwise unsaved changes hold it while they are asked
     /// about.
     pub fn close_decision(&mut self, ctx: &egui::Context) -> CloseDecision {
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.file_jobs.writing() {
-            return CloseDecision::Hold;
-        }
-        if self.printing.busy() {
+        if self.close_blocked() {
+            self.allow_close = false;
             return CloseDecision::Hold;
         }
         if self.allow_close {
@@ -85,18 +90,24 @@ impl SheetApp {
                 // Closing depends on the result in this pass.
                 let mut saved = false;
                 if self.session.active().is_some_and(|x| x.path.is_none()) {
-                    self.choose_save_as(true, None);
+                    self.choose_save_as(true, None, false);
                 } else {
                     match self.run("file.save", json!({})) {
                         // A save in the workbook's own format settles it, even one (CSV) that
                         // leaves it marked unsaved because the format can't hold everything.
                         Ok(_) => saved = true,
+                        Err(e) if lantern_grid_engine::cmd::file::is_changed_save(&e) => {
+                            if let Some(doc) = self.session.active() {
+                                self.ask_changed_save(doc.uid, &json!({}));
+                            }
+                            return true;
+                        }
                         // The format would lose sheets or formulas: Save As a workbook instead,
                         // saying why.
                         Err(e) if lantern_grid_engine::cmd::file::is_lossy_save(&e) => {
-                            let text = lantern_grid_engine::cmd::file::lossy_save_text(&e).unwrap_or_default();
+                            let text = self.save_loss_text(&e);
                             self.message = Some(("Lantern Grid".into(), format!("{text} Save it as a workbook to keep everything.")));
-                            self.choose_save_as(true, Some("xlsx"));
+                            self.choose_save_as(true, Some(self.default_save_as_format().unwrap_or("xlsx")), false);
                         }
                         Err(e) => self.alert(e),
                     }
@@ -147,5 +158,32 @@ impl SheetApp {
             return;
         }
         self.continue_quit(ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn close_held_by_printing_requires_a_fresh_quit_decision() {
+        let mut session = lantern_grid_engine::Session::new();
+        session.new_workbook();
+        let mut app = SheetApp::new(session, crate::Services::default());
+        let ctx = egui::Context::default();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        assert!(app.printing.begin(receiver).is_ok());
+
+        app.request_quit(&ctx);
+        assert!(app.allow_close);
+        assert!(matches!(app.close_decision(&ctx), CloseDecision::Hold));
+        assert!(!app.allow_close);
+
+        sender.send(Ok(String::new())).unwrap();
+        app.poll_printing(&ctx);
+        assert!(!app.printing.busy());
+        app.run("cell.set", json!({"cell": "A1", "input": "changed after quit was held"})).unwrap();
+        assert!(matches!(app.close_decision(&ctx), CloseDecision::Hold));
+        assert!(app.dialog.as_ref().is_some_and(|dialog| dialog.name() == "saveChanges"));
     }
 }

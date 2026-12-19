@@ -18,7 +18,7 @@ pub(super) fn manage_rules(app: &mut SheetApp, ui: &mut egui::Ui) {
     // serialised every rule and journaled a step 60 times a second.
     let count = app.session.active().and_then(|d| d.wb.active()).map_or(0, |sh| sh.cond_formats.len());
     if count == 0 {
-        ui.label("There are no conditional formatting rules on this sheet.");
+        ui.label(lang.tr("There are no conditional formatting rules on this sheet."));
         return;
     }
     let mut action: Option<Json> = None;
@@ -32,17 +32,21 @@ pub(super) fn manage_rules(app: &mut SheetApp, ui: &mut egui::Ui) {
             let kind = rule.as_object().and_then(|o| o.keys().next().cloned()).unwrap_or_default();
             let ranges = cf.ranges.iter().map(|r| r.a1()).collect::<Vec<_>>().join(",");
             ui.horizontal(|ui| {
-                ui.label(format!("{}. {kind}  applies to {ranges}", i + 1));
+                ui.label(format!("{}. {kind}  {} {ranges}", i + 1, lang.tr("applies to")));
                 if kind.contains("ColorScale") && ui.small_button(lang.tr("Edit")).clicked() {
                     edit = Some((i, rule.clone()));
                 }
-                if ui.small_button("▲").clicked() {
+                let up = ui.small_button("▲");
+                up.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, lang.tr("Move Up")));
+                if up.on_hover_text(lang.tr("Move Up")).clicked() {
                     action = Some(json!({"moveUp": i}));
                 }
-                if ui.small_button("▼").clicked() {
+                let down = ui.small_button("▼");
+                down.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, lang.tr("Move Down")));
+                if down.on_hover_text(lang.tr("Move Down")).clicked() {
                     action = Some(json!({"moveDown": i}));
                 }
-                if ui.small_button("Delete").clicked() {
+                if ui.small_button(lang.tr("Delete")).clicked() {
                     action = Some(json!({"delete": i}));
                 }
             });

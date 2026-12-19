@@ -9,12 +9,12 @@ use super::quadrant::{QuadrantPaint, mirror_painted, paint_quadrant};
 use super::selection::{SelectionPaintInput, outline_bands, paint_selection, range_in_pane};
 use super::tables::{TableHeading, paint_filter_button, table_headings};
 use super::{
-    Align2, Arc, CfCache, Color32, DISPLAY_SCALE, Drag, MAX_COLS, MAX_ROWS, Painter, PaneQuad, RangeRef, Rect, Sense, Sheet, SheetApp, Stroke,
-    StrokeKind, Tokens, WHEEL_ZOOM_IDLE, WheelZoom, Workbook, col_to_letters, heading_font_size, json, pos2, theme, vec2, wheel_zoom_step,
-    zoom_glide_step,
+    Align2, Arc, CellRef, CfCache, Color32, DISPLAY_SCALE, Drag, MAX_COLS, MAX_ROWS, Painter, PaneQuad, RangeRef, Rect, Sense, Sheet, SheetApp,
+    Stroke, StrokeKind, Tokens, WHEEL_ZOOM_IDLE, WheelZoom, Workbook, col_to_letters, heading_font_size, json, pos2, theme, vec2,
+    wheel_zoom_step, zoom_glide_step,
 };
 #[cfg(test)]
-use super::{CellRef, Pos2};
+use super::Pos2;
 
 /// The line positions and outlines of sheet `si`: the ones built for it before while it is the
 /// same sheet, else built now and kept (see `GridState::lines`).
@@ -165,7 +165,6 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
         *v = view;
     }
     app.grid.cells_rect = Some(geo.mirror_rect(geo.cells));
-    report_accessible_grid(&resp, &geo, &wb, sh, sel.active);
     // The selection outline glides to a new selection. It stays on its cells when Animations is
     // off, when egui's animations are (the headless harness), and while a screenshot is on its way.
     // A mouse button held down (a click or a drag selecting cells) moves it at once, as in Excel:
@@ -206,6 +205,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
         )
     };
     app.grid.cf = cf_sheet.map(|s| (s, cf));
+    report_accessible_grid(&resp, &geo, &wb, sh, &sel, &quads);
     // Objects above cells. A hidden object can't stay selected: Delete or the Format pane would act
     // on something the user can't see.
     if crate::chartview::objects_hidden(&wb) {
@@ -253,45 +253,195 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
     }
 }
 
-fn report_accessible_grid(resp: &egui::Response, geo: &Geo, wb: &Workbook, sh: &Sheet, active: lantern_grid_engine::core::CellRef) {
-    use egui::accesskit::{Rect as AccessibleRect, Role};
+const MAX_ACCESSIBLE_ROWS: usize = 64;
+const MAX_ACCESSIBLE_COLS: usize = 32;
+
+struct AccessibleGrid<'a> {
+    resp: &'a egui::Response,
+    geo: &'a Geo,
+    wb: &'a Workbook,
+    sh: &'a Sheet,
+    sel: &'a lantern_grid_engine::Selection,
+}
+
+fn to_accessible_rect(bounds: Rect) -> egui::accesskit::Rect {
+    egui::accesskit::Rect {
+        x0: bounds.left().into(),
+        y0: bounds.top().into(),
+        x1: bounds.right().into(),
+        y1: bounds.bottom().into(),
+    }
+}
+
+fn visible_grid_axes(geo: &Geo, quads: &[PaneQuad]) -> (Vec<u32>, Vec<u32>) {
+    let mut rows = std::collections::BTreeSet::new();
+    let mut cols = std::collections::BTreeSet::new();
+    for (r_span, c_span, _) in quads {
+        if r_span.0 <= r_span.1 {
+            rows.extend(geo.shown_rows(r_span.0, r_span.1));
+        }
+        if c_span.0 <= c_span.1 {
+            cols.extend(geo.shown_cols(c_span.0, c_span.1));
+        }
+    }
+    (rows.into_iter().take(MAX_ACCESSIBLE_ROWS).collect(), cols.into_iter().take(MAX_ACCESSIBLE_COLS).collect())
+}
+
+fn report_column_headers(g: &AccessibleGrid<'_>, cols: &[u32]) {
+    use egui::accesskit::Role;
+
+    let col_headers_id = g.resp.id.with("col_headers");
+    let row_bounds = g.geo.mirror_rect(
+        Rect::from_min_max(pos2(g.geo.cells.left(), g.geo.head_top()), pos2(g.geo.rect.right(), g.geo.cells.top())).intersect(g.geo.rect),
+    );
+    g.resp.ctx.register_accesskit_parent(col_headers_id, g.resp.id);
+    g.resp.ctx.accesskit_node_builder(col_headers_id, |node| {
+        node.set_role(Role::Row);
+        if row_bounds.is_positive() {
+            node.set_bounds(to_accessible_rect(row_bounds));
+        }
+    });
+    for &c in cols {
+        let header_id = col_headers_id.with(c);
+        let x = g.geo.x(g.sh, c);
+        let w = g.sh.col_width(c) * g.geo.z;
+        let bounds = g.geo.mirror_rect(Rect::from_min_max(pos2(x, g.geo.head_top()), pos2(x + w, g.geo.cells.top())).intersect(g.geo.rect));
+        let selected = g.sel.ranges.iter().any(|r| r.is_full_cols() && c >= r.start.col && c <= r.end.col);
+        g.resp.ctx.register_accesskit_parent(header_id, col_headers_id);
+        g.resp.ctx.accesskit_node_builder(header_id, |node| {
+            node.set_role(Role::ColumnHeader);
+            node.set_column_index(c as usize);
+            node.set_label(col_to_letters(c));
+            if selected {
+                node.set_selected(true);
+            }
+            if bounds.is_positive() {
+                node.set_bounds(to_accessible_rect(bounds));
+            }
+        });
+    }
+}
+
+fn report_row_header(g: &AccessibleGrid<'_>, row_id: egui::Id, row: u32) {
+    use egui::accesskit::Role;
+
+    let header_id = row_id.with(("row_header", row));
+    let y = g.geo.y(g.sh, row);
+    let h = g.sh.row_height(row) * g.geo.z;
+    let bounds = g.geo.mirror_rect(Rect::from_min_max(pos2(g.geo.head_left(), y), pos2(g.geo.cells.left(), y + h)).intersect(g.geo.rect));
+    let selected = g.sel.ranges.iter().any(|r| r.is_full_rows() && row >= r.start.row && row <= r.end.row);
+    g.resp.ctx.register_accesskit_parent(header_id, row_id);
+    g.resp.ctx.accesskit_node_builder(header_id, |node| {
+        node.set_role(Role::RowHeader);
+        node.set_row_index(row as usize);
+        node.set_label((row + 1).to_string());
+        if selected {
+            node.set_selected(true);
+        }
+        if bounds.is_positive() {
+            node.set_bounds(to_accessible_rect(bounds));
+        }
+    });
+}
+
+fn report_accessible_cell(g: &AccessibleGrid<'_>, row_id: egui::Id, cell_ref: CellRef) {
+    use egui::accesskit::Role;
+
+    let cell_id = row_id.with(("cell", cell_ref.col));
+    let bounds = g.geo.mirror_rect(g.geo.cell_rect(g.sh, cell_ref).intersect(g.geo.cells));
+    let text = lantern_grid_engine::display::cell_text(g.wb, g.sh, cell_ref);
+    let formula = g
+        .sh
+        .cell(cell_ref)
+        .and_then(|x| x.formula.as_ref())
+        .filter(|_| !lantern_grid_engine::display::formula_hidden(g.wb, g.sh, cell_ref))
+        .map(|f| format!("={}", f.text));
+    let selected = g.sel.contains(cell_ref);
+    g.resp.ctx.register_accesskit_parent(cell_id, row_id);
+    g.resp.ctx.accesskit_node_builder(cell_id, |node| {
+        node.set_role(Role::GridCell);
+        node.set_label(cell_ref.a1());
+        if !text.is_empty() {
+            node.set_value(text);
+        }
+        if let Some(formula) = formula {
+            node.set_description(formula);
+        }
+        node.set_row_index(cell_ref.row as usize);
+        node.set_column_index(cell_ref.col as usize);
+        if selected {
+            node.set_selected(true);
+        }
+        if bounds.is_positive() {
+            node.set_bounds(to_accessible_rect(bounds));
+        }
+    });
+}
+
+fn register_accessible_row(g: &AccessibleGrid<'_>, row: u32) -> egui::Id {
+    use egui::accesskit::Role;
+
+    let row_id = g.resp.id.with(("row", row));
+    let bounds = g.geo.mirror_rect(
+        Rect::from_min_max(pos2(g.geo.head_left(), g.geo.y(g.sh, row)), pos2(g.geo.rect.right(), g.geo.y_end(g.sh, row))).intersect(g.geo.rect),
+    );
+    g.resp.ctx.register_accesskit_parent(row_id, g.resp.id);
+    g.resp.ctx.accesskit_node_builder(row_id, |node| {
+        node.set_role(Role::Row);
+        node.set_row_index(row as usize);
+        if bounds.is_positive() {
+            node.set_bounds(to_accessible_rect(bounds));
+        }
+    });
+    row_id
+}
+
+fn report_accessible_grid(
+    resp: &egui::Response,
+    geo: &Geo,
+    wb: &Workbook,
+    sh: &Sheet,
+    sel: &lantern_grid_engine::Selection,
+    quads: &[PaneQuad],
+) {
+    use egui::accesskit::Role;
 
     resp.widget_info(|| egui::WidgetInfo::labeled(Role::Grid, resp.enabled(), &sh.name));
-    let row = resp.id.with(("active_row", active.row));
-    let cell = row.with(active.col);
+    let active = sel.active;
+    let active_cell_id = resp.id.with(("row", active.row)).with(("cell", active.col));
     if resp
         .ctx
         .accesskit_node_builder(resp.id, |node| {
             node.set_row_count(MAX_ROWS as usize);
             node.set_column_count(MAX_COLS as usize);
-            node.set_active_descendant(cell.accesskit_id());
+            node.set_value(sel.a1());
+            node.set_active_descendant(active_cell_id.accesskit_id());
         })
         .is_none()
     {
         return;
     }
-    resp.ctx.register_accesskit_parent(row, resp.id);
-    resp.ctx.accesskit_node_builder(row, |node| {
-        node.set_role(Role::Row);
-        node.set_row_index(active.row as usize);
-    });
-    let bounds = geo.mirror_rect(geo.cell_rect(sh, active).intersect(geo.cells));
-    resp.ctx.register_accesskit_parent(cell, row);
-    resp.ctx.accesskit_node_builder(cell, |node| {
-        node.set_role(Role::GridCell);
-        node.set_label(active.a1());
-        node.set_value(lantern_grid_engine::display::cell_text(wb, sh, active));
-        node.set_column_index(active.col as usize);
-        node.set_selected(true);
-        if bounds.is_positive() {
-            node.set_bounds(AccessibleRect {
-                x0: bounds.left().into(),
-                y0: bounds.top().into(),
-                x1: bounds.right().into(),
-                y1: bounds.bottom().into(),
-            });
+    let g = AccessibleGrid { resp, geo, wb, sh, sel };
+    let (visible_rows, visible_cols) = visible_grid_axes(geo, quads);
+    if sh.show_headings && !visible_cols.is_empty() {
+        report_column_headers(&g, &visible_cols);
+    }
+    for &r in &visible_rows {
+        let row_id = register_accessible_row(&g, r);
+        if sh.show_headings {
+            report_row_header(&g, row_id, r);
         }
-    });
+        for &c in &visible_cols {
+            report_accessible_cell(&g, row_id, CellRef::new(r, c));
+        }
+    }
+    if !visible_rows.contains(&active.row) {
+        let row_id = register_accessible_row(&g, active.row);
+        report_accessible_cell(&g, row_id, active);
+    } else if !visible_cols.contains(&active.col) {
+        let row_id = resp.id.with(("row", active.row));
+        report_accessible_cell(&g, row_id, active);
+    }
 }
 
 /// The vertical scroll bar's width: none when the workbook hides it (File › Options ›
@@ -1251,5 +1401,136 @@ mod trace_arrow_tests {
         assert_eq!(top.first().copied(), Some(link(&app, &geo, "A1", "A2")));
         let (_, further) = lines_in(&mut app, colour, vec2(0.0, 20.0 * 1500.0));
         assert!((30..=60).contains(&further.len()), "{}", further.len());
+    }
+}
+
+#[cfg(test)]
+mod accessible_grid_tests {
+    use super::*;
+    use egui::accesskit::{Node, NodeId, Role};
+    use std::collections::HashMap;
+
+    fn app_with_sample_sheet() -> SheetApp {
+        let mut s = lantern_grid_engine::Session::new();
+        s.new_workbook();
+        let mut app = SheetApp::new(s, Default::default());
+        for (c, v) in [("A1", "Item"), ("B1", "Qty"), ("C1", "Total"), ("A2", "Widget"), ("B2", "3"), ("C2", "=B2*10")] {
+            app.run("cell.set", json!({"cell": c, "input": v})).unwrap();
+        }
+        app.run("selection.set", json!({"range": "B1:C2"})).unwrap();
+        app
+    }
+
+    fn run_grid_a11y(app: &mut SheetApp, screen: Rect) -> (egui::accesskit::TreeUpdate, HashMap<NodeId, Node>) {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(egui::FontDefinitions::default());
+        ctx.enable_accesskit();
+        let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+            show(app, ui);
+        });
+        out.textures_delta.clear();
+        let update = out.platform_output.accesskit_update.expect("accesskit update");
+        let map = update.nodes.iter().map(|(id, n)| (*id, n.clone())).collect();
+        (update, map)
+    }
+
+    fn format_cell_line(node: &Node) -> String {
+        let mut parts = vec![format!("GridCell({},{}) {}", node.row_index().unwrap(), node.column_index().unwrap(), node.label().unwrap())];
+        if let Some(v) = node.value() {
+            parts.push(format!("val={v:?}"));
+        }
+        if let Some(d) = node.description() {
+            parts.push(format!("formula={d:?}"));
+        }
+        if node.is_selected() == Some(true) {
+            parts.push("[selected]".into());
+        }
+        parts.join(" ")
+    }
+
+    #[test]
+    fn accessibility_tree_snapshot_exposes_visible_window_headers_and_selection() {
+        let mut app = app_with_sample_sheet();
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(320.0, 160.0));
+        let (update, nodes) = run_grid_a11y(&mut app, screen);
+
+        let (_, grid) = update.nodes.iter().find(|(_, n)| n.role() == Role::Grid).expect("Grid node");
+        assert_eq!(grid.label(), Some("Sheet1"));
+        assert_eq!(grid.value(), Some("B1:C2"));
+        assert_eq!(grid.row_count(), Some(MAX_ROWS as usize));
+        assert_eq!(grid.column_count(), Some(MAX_COLS as usize));
+
+        let active_id = grid.active_descendant().expect("active_descendant");
+        let active_node = nodes.get(&active_id).expect("active_descendant node in tree");
+        assert_eq!(active_node.role(), Role::GridCell);
+        assert_eq!(active_node.label(), Some("B1"));
+
+        let children = grid.children();
+        assert!(children.len() >= 4, "expected header row + at least 3 visible rows, got {}", children.len());
+
+        let col_header_row = nodes.get(&children[0]).expect("column header row");
+        assert_eq!(col_header_row.role(), Role::Row);
+        let col_headers: Vec<&str> = col_header_row
+            .children()
+            .iter()
+            .map(|id| {
+                let n = nodes.get(id).unwrap();
+                assert_eq!(n.role(), Role::ColumnHeader);
+                n.label().unwrap()
+            })
+            .collect();
+        assert!(col_headers.len() >= 3, "expected at least A..=C visible, got {col_headers:?}");
+
+        let mut snapshot = Vec::new();
+        snapshot.push(format!("Grid {:?} sel={:?} active={}", grid.label().unwrap(), grid.value().unwrap(), active_node.label().unwrap()));
+        snapshot.push(format!("  ColHeaders: {}", col_headers[..3].join(", ")));
+
+        for row_id in &children[1..=2] {
+            let row = nodes.get(row_id).unwrap();
+            assert_eq!(row.role(), Role::Row);
+            let r_idx = row.row_index().unwrap();
+            let row_children = row.children();
+            let rh = nodes.get(&row_children[0]).unwrap();
+            assert_eq!(rh.role(), Role::RowHeader);
+            snapshot.push(format!("  Row({r_idx}) header={:?}", rh.label().unwrap()));
+            for cell_id in &row_children[1..=3] {
+                let cell = nodes.get(cell_id).unwrap();
+                assert_eq!(cell.role(), Role::GridCell);
+                snapshot.push(format!("    {}", format_cell_line(cell)));
+            }
+        }
+
+        let expected = [
+            "Grid \"Sheet1\" sel=\"B1:C2\" active=B1",
+            "  ColHeaders: A, B, C",
+            "  Row(0) header=\"1\"",
+            "    GridCell(0,0) A1 val=\"Item\"",
+            "    GridCell(0,1) B1 val=\"Qty\" [selected]",
+            "    GridCell(0,2) C1 val=\"Total\" [selected]",
+            "  Row(1) header=\"2\"",
+            "    GridCell(1,0) A2 val=\"Widget\"",
+            "    GridCell(1,1) B2 val=\"3\" [selected]",
+            "    GridCell(1,2) C2 val=\"30\" formula=\"=B2*10\" [selected]",
+        ]
+        .join("\n");
+        assert_eq!(snapshot.join("\n"), expected);
+    }
+
+    #[test]
+    fn offscreen_active_cell_keeps_valid_active_descendant() {
+        let mut app = app_with_sample_sheet();
+        app.run("selection.set", json!({"cell": "A1"})).unwrap();
+        if let Some(v) = app.view_mut() {
+            v.scroll.y = 2000.0;
+        }
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(320.0, 160.0));
+        let (update, nodes) = run_grid_a11y(&mut app, screen);
+
+        let (_, grid) = update.nodes.iter().find(|(_, n)| n.role() == Role::Grid).expect("Grid node");
+        let active_id = grid.active_descendant().expect("active_descendant");
+        let active_node = nodes.get(&active_id).expect("offscreen active cell still in tree");
+        assert_eq!(active_node.role(), Role::GridCell);
+        assert_eq!(active_node.label(), Some("A1"));
+        assert_eq!(active_node.is_selected(), Some(true));
     }
 }

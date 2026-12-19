@@ -1455,3 +1455,34 @@ fn imported_xlsx_b5_envelope_uses_iso_b5_print_dimensions() {
     assert_eq!(pages, 1);
     assert!(contains(&pdf, "/MediaBox [0 0 498.9 708.66]"));
 }
+
+#[test]
+fn pdf_and_print_force_pdf_extension() {
+    let dir = std::env::temp_dir().join(format!("lantern_grid_pdf_ext_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = s();
+    s.execute("cell.set", json!({"cell": "A1", "input": "hello"})).unwrap();
+
+    for cmd_id in ["file.exportPdf", "file.print"] {
+        let bare = dir.join(format!("{cmd_id}_bare"));
+        let res = s.execute(cmd_id, json!({"path": bare.to_string_lossy()})).unwrap();
+        let expected_bare = dir.join(format!("{cmd_id}_bare.pdf"));
+        assert_eq!(res["path"].as_str(), Some(expected_bare.to_string_lossy().as_ref()));
+        assert!(expected_bare.exists(), "{cmd_id} should write .pdf");
+        assert!(!bare.exists(), "{cmd_id} must not write without .pdf");
+
+        let wrong_ext = dir.join(format!("{cmd_id}_bad.exe"));
+        let res = s.execute(cmd_id, json!({"path": wrong_ext.to_string_lossy()})).unwrap();
+        let expected_wrong = dir.join(format!("{cmd_id}_bad.exe.pdf"));
+        assert_eq!(res["path"].as_str(), Some(expected_wrong.to_string_lossy().as_ref()));
+        assert!(expected_wrong.exists(), "{cmd_id} should append .pdf to non-pdf extension");
+        assert!(!wrong_ext.exists(), "{cmd_id} must not write .exe");
+
+        let upper_pdf = dir.join(format!("{cmd_id}_ok.PDF"));
+        let res = s.execute(cmd_id, json!({"path": upper_pdf.to_string_lossy()})).unwrap();
+        assert_eq!(res["path"].as_str(), Some(upper_pdf.to_string_lossy().as_ref()));
+        assert!(upper_pdf.exists(), "{cmd_id} should keep .PDF");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

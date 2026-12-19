@@ -71,6 +71,21 @@ pub fn writes_file(id: &str, params: &Json) -> bool {
     EXPORTS.contains(&id) && params.get("path").is_some_and(|p| !p.is_null())
 }
 
+fn describe_file_action(verb: &str, id: &str, params: &Json) -> String {
+    match params.get("path") {
+        Some(Json::String(p)) => {
+            let shown = if matches!(id, "file.exportPdf" | "file.print") && !p.is_empty() {
+                crate::cmd::print::ensure_pdf_extension(p)
+            } else {
+                p.clone()
+            };
+            format!("{verb} \"{shown}\"")
+        }
+        Some(other) => format!("{verb} {other}"),
+        None => format!("{verb} a file"),
+    }
+}
+
 /// The policy for running command `id` with `params` as a macro step in a document with `trust`.
 ///
 /// Any `path` other than `null` counts as touching a file: a token such as `{"$ref": "Input"}`
@@ -79,7 +94,7 @@ pub fn writes_file(id: &str, params: &Json) -> bool {
 pub fn macro_policy(id: &str, params: &Json, trust: Trust) -> Policy {
     let has_path = params.get("path").is_some_and(|p| !p.is_null());
     let base = if EXPORTS.contains(&id) {
-        if has_path { Policy::NeedsPermission("writes a file".into()) } else { Policy::Allow }
+        if has_path { Policy::NeedsPermission(describe_file_action("writes", id, params)) } else { Policy::Allow }
     } else if ALLOWED.contains(&id) {
         Policy::Allow
     } else if let Some((_, why)) = DENIED.iter().find(|(d, _)| *d == id) {
@@ -87,7 +102,7 @@ pub fn macro_policy(id: &str, params: &Json, trust: Trust) -> Policy {
     } else if let Some((_, why)) = DENIED_PREFIXES.iter().find(|(p, _)| id.starts_with(p)) {
         Policy::Deny((*why).into())
     } else if READS_FILES.contains(&id) && has_path {
-        Policy::NeedsPermission("reads a file".into())
+        Policy::NeedsPermission(describe_file_action("reads", id, params))
     } else {
         Policy::Allow
     };

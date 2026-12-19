@@ -157,8 +157,10 @@ pub struct Backstage {
 }
 
 /// Save As file types: (extension, label). CSV, HTML and PDF export a copy.
-pub const SAVE_TYPES: [(&str, &str); 5] = [
+pub const SAVE_TYPES: [(&str, &str); 7] = [
     ("xlsx", "Open XML Workbook (*.xlsx)"),
+    ("xlsm", "Open XML Macro-Enabled Workbook (*.xlsm)"),
+    ("xltm", "Open XML Macro-Enabled Template (*.xltm)"),
     (lantern_grid_engine::io::NATIVE_EXTENSION, "Lantern Grid Workbook (*.lgrid)"),
     ("csv", "CSV UTF-8 (Comma delimited) (*.csv)"),
     ("html", "Web Page (*.html)"),
@@ -724,12 +726,16 @@ fn save_as(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcom
     let web = app.services.pick_save.is_none() && app.services.download.is_some();
     let label = if web { format!("{} (.{fmt})", lang.tr("Download")) } else { lang.tr("Browse…").to_string() };
     if square_button(ui, Icon::OpenFolder, &label).clicked() && app.commit_edit(0, 0, false, false) {
-        if matches!(fmt, "xlsx" | lantern_grid_engine::io::NATIVE_EXTENSION) {
+        if matches!(fmt, "xlsx" | "xlsm" | "xltm" | lantern_grid_engine::io::NATIVE_EXTENSION) {
             let before = app.session.active().map(|d| (d.path.clone(), d.is_dirty()));
             let already_pending = app.file_work_pending();
             app.open_dialog("saveAs", json!({"format": fmt}));
             let after = app.session.active().map(|d| (d.path.clone(), d.is_dirty()));
-            if after != before || app.services.pick_save.is_none() || (!already_pending && app.file_work_pending()) {
+            if after != before
+                || app.services.pick_save.is_none()
+                || app.macros.question.is_some()
+                || (!already_pending && app.file_work_pending())
+            {
                 out.close = true;
             }
         } else if export_as(app, fmt) {
@@ -775,9 +781,9 @@ pub fn export_as(app: &mut SheetApp, fmt: &str) -> bool {
     let stem = std::path::Path::new(&title).file_stem().and_then(std::ffi::OsStr::to_str).unwrap_or("Book1").to_string();
     if let Some(pick) = &app.services.pick_save {
         let Some(path) = pick(&format!("{stem}.{fmt}")) else { return false };
-        // The picker may suggest a workbook extension; the export writes the chosen format.
-        let path = std::path::Path::new(&path).with_extension(fmt).to_string_lossy().into_owned();
-        return match app.run_file_action(id, json!({"path": path})) {
+        // The picker checks for overwrites on the path it returns.
+        let params = if fmt == "pdf" { json!({"path": path}) } else { json!({"path": path, "exactPath": true}) };
+        return match app.run_file_action(id, params) {
             Ok(_) => true,
             Err(e) => {
                 app.message = Some(("Lantern Grid".into(), crate::clean_error(&e)));

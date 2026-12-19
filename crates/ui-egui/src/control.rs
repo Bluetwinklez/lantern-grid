@@ -16,7 +16,7 @@
 //! - `ui.edit.begin {text?}`, `ui.edit.commit {move?}`, `ui.edit.cancel`
 //! - `ui.screenshot {path?}` — PNG of the window (base64 when no path); animations are settled
 //! - `ui.resize {width, height}`, `ui.set {dark?, formulaBar?, ribbonCollapsed?, animations?}`
-//! - `app.open {path, password?}`, `app.save {path?}`, `app.quit`
+//! - `app.open {path, password?}`, `app.save {path?}`, `app.quit {force?}`
 
 use std::sync::mpsc::Sender;
 
@@ -506,10 +506,14 @@ pub fn handle(app: &mut SheetApp, ctx: &egui::Context, method: &str, p: &Json) -
         }
         "app.save" => wrap(app.run("file.save", json!({"path": s("path")}))),
         "app.quit" => {
-            // Programmatic calls never open dialogs: quitting from here doesn't ask about unsaved work.
-            app.allow_close = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            ok(Json::Null)
+            let force = p.get("force").and_then(Json::as_bool) == Some(true);
+            if !force && app.session.documents().iter().any(|d| d.is_dirty()) {
+                err("Unsaved workbooks are open. Save them or pass force:true to quit.")
+            } else {
+                app.allow_close = true;
+                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+                ok(Json::Null)
+            }
         }
         // Anything else that names a command runs it.
         other if lantern_grid_engine::find_command(other).is_some() => wrap(direct(app, other, p, true)),

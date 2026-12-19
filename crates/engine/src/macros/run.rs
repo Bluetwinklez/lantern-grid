@@ -123,13 +123,30 @@ fn json_bytes(v: &Json) -> u64 {
 /// Checks every enabled step against the policy: denied commands and undeclared file access are
 /// errors; otherwise returns what the person must approve (empty when nothing).
 pub fn gate(m: &Macro, trust: Trust) -> Result<Vec<String>> {
+    gate_with_env(m, trust, None)
+}
+
+/// Like [`gate`], but resolves step parameters against `env` (when given) so the approval prompt
+/// shows the resolved file paths and changes to them require re-approval.
+pub fn gate_with_env(m: &Macro, trust: Trust, env: Option<&Env<'_>>) -> Result<Vec<String>> {
     let mut asks = BTreeSet::new();
     let mut err = None;
     walk_enabled(&m.steps, "", &mut |path, id, params| {
         if err.is_some() {
             return;
         }
-        match macro_policy(id, params, trust) {
+        let resolved;
+        let effective = match env {
+            Some(e) => match resolve::resolve_params(params, e) {
+                Ok(r) => {
+                    resolved = r;
+                    &resolved
+                }
+                Err(_) => params,
+            },
+            None => params,
+        };
+        match macro_policy(id, effective, trust) {
             Policy::Allow => {}
             Policy::Ask(why) => {
                 asks.insert(why);
@@ -148,6 +165,16 @@ pub fn gate(m: &Macro, trust: Trust) -> Result<Vec<String>> {
         Some(e) => Err(EngineError::Other(format!("Macro '{}' can't run. {e}", m.name))),
         None => Ok(asks.into_iter().collect()),
     }
+}
+
+fn has_file_step(m: &Macro) -> bool {
+    let mut found = false;
+    walk_enabled(&m.steps, "", &mut |_, id, params| {
+        if !found && matches!(macro_policy(id, params, Trust::Local), Policy::NeedsPermission(_)) {
+            found = true;
+        }
+    });
+    found
 }
 
 /// Calls `f(path, id, params)` for each enabled command step (skipping disabled steps' bodies).
@@ -173,13 +200,19 @@ fn child_path(prefix: &str, i: usize) -> String {
     if prefix.is_empty() { (i + 1).to_string() } else { format!("{prefix}.{}", i + 1) }
 }
 
+/// The session approval key for `m` with its resolved `asks`: includes both the macro content
+/// and the resolved approval prompts, so a changed cell-derived path re-asks.
+pub fn approval_key(m: &Macro, asks: &[String]) -> String {
+    json!({"m": super::fingerprint(m), "asks": asks}).to_string()
+}
+
 /// Approves the macro for this session when `approve` is set, or asks (an
 /// [`EngineError::Approve`]) when it needs approval it doesn't have.
 pub fn approve(s: &mut Session, m: &Macro, doc: u64, asks: &[String], approve: bool) -> Result<()> {
     if asks.is_empty() {
         return Ok(());
     }
-    let key = (doc, super::fingerprint(m));
+    let key = (doc, approval_key(m, asks));
     if s.macro_approvals.contains(&key) {
         return Ok(());
     }
@@ -1425,14 +1458,28 @@ pub fn begin(s: &mut Session, name: &str, p: &Json) -> Result<Begun> {
         .cloned()
         .ok_or_else(|| EngineError::Other(format!("There is no macro called '{name}'.")))?;
     check_params(p, &m)?;
-    let asks = gate(&m, trust)?;
+    let static_asks = gate(&m, trust)?;
+    let (m_out, prepared, asks) = if has_file_step(&m) {
+        let m_out = with_output(m.clone(), p);
+        let prepared = prepare(s, &m_out, p.get("inputs"))?;
+        let asks = {
+            let wb = &s.doc()?.wb;
+            let env = Env { wb, active_sheet: wb.active_sheet(), inputs: &prepared.inputs, output: prepared.output, item: None };
+            gate_with_env(&m, trust, Some(&env))?
+        };
+        (m_out, Some(prepared), asks)
+    } else {
+        (with_output(m.clone(), p), None, static_asks)
+    };
     approve(s, &m, doc, &asks, p.get("approve").and_then(Json::as_bool).unwrap_or(false))?;
-    let m = with_output(m, p);
-    let prepared = prepare(s, &m, p.get("inputs"))?;
-    let rule = conflict_rule(p, &m)?;
+    let prepared = match prepared {
+        Some(pr) => pr,
+        None => prepare(s, &m_out, p.get("inputs"))?,
+    };
+    let rule = conflict_rule(p, &m_out)?;
     let time_limit_ms = time_limit(p);
     let inputs = prepared.inputs_json(&s.doc()?.wb);
-    Ok(Begun { mac: m, prepared, rule, time_limit_ms, inputs })
+    Ok(Begun { mac: m_out, prepared, rule, time_limit_ms, inputs })
 }
 
 /// The footprint check and the output rule, inside the run's undo group: an error when the macro
@@ -1648,16 +1695,22 @@ pub fn check(s: &mut Session, name: &str, p: &Json) -> Result<Json> {
         Err(e) => return refused(out, e.to_string()),
     };
     out["onConflict"] = json!(rule.name());
-    let asks = match gate(&m, trust) {
-        Ok(a) => a,
-        Err(e) => return refused(out, e.to_string()),
+    let with_out = with_output(m.clone(), p);
+    let prepared_res = prepare(s, &with_out, p.get("inputs"));
+    let asks = {
+        let wb = &s.doc()?.wb;
+        let env = prepared_res.as_ref().ok().map(|pr| Env { wb, active_sheet: wb.active_sheet(), inputs: &pr.inputs, output: pr.output, item: None });
+        match gate_with_env(&m, trust, env.as_ref()) {
+            Ok(a) => a,
+            Err(e) => return refused(out, e.to_string()),
+        }
     };
-    let approved = s.macro_approvals.contains(&(doc, super::fingerprint(&m)));
+    let approved = s.macro_approvals.contains(&(doc, approval_key(&m, &asks)));
     if !asks.is_empty() && !approved {
         // Nothing from an unapproved macro runs, not even in a dry run.
         out["needsApproval"] = json!(asks);
     }
-    let prepared = match prepare(s, &with_output(m, p), p.get("inputs")) {
+    let prepared = match prepared_res {
         Ok(pr) => pr,
         Err(e) => return refused(out, e.to_string()),
     };

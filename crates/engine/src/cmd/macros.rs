@@ -376,7 +376,8 @@ fn save_recording(s: &mut Session, p: &Json, rec: &crate::record::Recorder, star
     if let Some(d) = s.docs.iter().find(|d| d.uid == doc)
         && let Some(m) = crate::macros::find(&d.wb, &name).and_then(|i| d.wb.macros.get(i))
     {
-        let key = (doc, crate::macros::fingerprint(m));
+        let asks = crate::macros::run::gate(m, d.trust).unwrap_or_default();
+        let key = (doc, crate::macros::run::approval_key(m, &asks));
         s.macro_approvals.insert(key);
     }
     let mut out = json!({"recording": false, "saved": name, "steps": steps, "dropped": rec.dropped.saturating_add(cut), "skipped": converted.skipped, "inputs": inputs});

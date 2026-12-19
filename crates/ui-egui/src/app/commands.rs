@@ -183,7 +183,12 @@ impl SheetApp {
         match self.run_file_action(id, params) {
             // A refused cell draft already shows its own message (with the rule's title).
             Err(e) if self.message.as_ref().is_some_and(|(_, m)| *m == e) => {}
-            // CSV and the like would lose sheets or formulas: ask before writing.
+            Err(e) if save_params.is_some() && lantern_grid_engine::cmd::file::is_changed_save(&e) => {
+                if let Some(doc) = self.session.active() {
+                    self.ask_changed_save(doc.uid, save_params.as_ref().unwrap_or(&Json::Null));
+                }
+            }
+            // Ask before writing a workbook that would lose sheets, formulas or VBA macros.
             Err(e) if save_params.is_some() && lantern_grid_engine::cmd::file::is_lossy_save(&e) => {
                 self.ask_lossy_save(save_params.as_ref().unwrap_or(&Json::Null), &e);
             }
@@ -217,7 +222,7 @@ impl SheetApp {
         if e.contains("is not available right now") {
             self.toast = Some((e, now_ms()));
         } else {
-            self.message = Some(("Lantern Grid".into(), clean_error(&e)));
+            self.message = Some(("Lantern Grid".into(), self.ui.language.tr(&clean_error(&e)).into()));
         }
     }
 
@@ -501,7 +506,11 @@ impl SheetApp {
                     self.open_path(&path);
                 }
             }
-            "saveAs" => self.choose_save_as(false, params.get("format").and_then(Json::as_str)),
+            "saveAs" => self.choose_save_as(
+                false,
+                params.get("format").and_then(Json::as_str),
+                params.get("keepFormat").and_then(Json::as_bool) == Some(true),
+            ),
             // File › Options (`file.options`) and the File tab itself open the Backstage view.
             "options" => self.open_backstage(backstage::Page::Options),
             "backstage" => {
@@ -529,11 +538,27 @@ impl SheetApp {
         }
     }
 
-    pub(super) fn choose_save_as(&mut self, synchronous: bool, format: Option<&str>) {
+    pub(super) fn default_save_as_format(&self) -> Option<&'static str> {
         use lantern_grid_engine::io::{FileKind, NATIVE_EXTENSION};
 
+        let doc = self.session.active()?;
+        if doc.wb.vba_project.is_some() {
+            Some("xlsm")
+        } else {
+            let named_kind = FileKind::from_path(&doc.display_title());
+            match doc.content_kind.or(named_kind) {
+                Some(FileKind::Json) => Some(NATIVE_EXTENSION),
+                Some(FileKind::Xlsx) if named_kind.is_some_and(|kind| kind != FileKind::Xlsx) => Some("xlsx"),
+                _ => None,
+            }
+        }
+    }
+
+    pub(super) fn choose_save_as(&mut self, synchronous: bool, format: Option<&str>, keep_format: bool) {
+        use lantern_grid_engine::io::{FileKind, drops_vba_project};
+
         let title = self.session.active().map(|d| d.display_title()).unwrap_or_else(|| "Book1".into());
-        let format = format.or_else(|| (FileKind::from_path(&title) == Some(FileKind::Json)).then_some(NATIVE_EXTENSION));
+        let format = format.or_else(|| self.default_save_as_format());
         let suggested = if let Some(format) = format {
             let stem = std::path::Path::new(&title).file_stem().and_then(std::ffi::OsStr::to_str).unwrap_or("Book1");
             format!("{stem}.{format}")
@@ -546,20 +571,36 @@ impl SheetApp {
                 let path = if std::path::Path::new(&path).extension().is_none() { format!("{path}.{format}") } else { path };
                 let params = json!({"path": path});
                 if synchronous {
-                    if let Err(e) = self.run("file.save", params) {
-                        self.alert(e);
+                    if let Err(e) = self.run("file.save", params.clone()) {
+                        if lantern_grid_engine::cmd::file::is_changed_save(&e) {
+                            if let Some(doc) = self.session.active() {
+                                self.ask_changed_save(doc.uid, &params);
+                            }
+                        } else {
+                            self.alert(self.save_loss_text(&e));
+                        }
                     }
                 } else {
                     self.run_or_alert("file.save", params);
                 }
             }
-        } else if self.services.download.is_some()
-            && let Ok(r) = self.run("file.saveBytes", json!({"format": format}))
-            && let Some(dl) = &self.services.download
-            && let Some(b) = r.get("base64").and_then(Json::as_str).and_then(lantern_grid_engine::io::base64_decode)
-            && let Some(name) = r.get("name").and_then(Json::as_str)
-        {
-            dl(name, &b);
+        } else if self.services.download.is_some() {
+            if !keep_format
+                && let Some(doc) = self.session.active()
+                && let Some(kind) = FileKind::from_path(&suggested)
+                && drops_vba_project(&doc.wb, &suggested, kind)
+            {
+                let text = self.ui.language.tr(lantern_grid_engine::cmd::file::VBA_SAVE_LOSS).to_string();
+                self.ask_save_format(doc.uid, json!({"format": format, "keepFormat": true}), text);
+                return;
+            }
+            if let Ok(r) = self.run("file.saveBytes", json!({"format": format}))
+                && let Some(dl) = &self.services.download
+                && let Some(b) = r.get("base64").and_then(Json::as_str).and_then(lantern_grid_engine::io::base64_decode)
+                && let Some(name) = r.get("name").and_then(Json::as_str)
+            {
+                dl(name, &b);
+            }
         }
     }
 
@@ -572,15 +613,12 @@ impl SheetApp {
         if !self.commit_edit(0, 0, false, false) {
             return;
         }
+        let save_format = self.default_save_as_format().unwrap_or("xlsx");
         match &mut self.backstage {
             Some(b) => b.page = page,
             None => {
-                use lantern_grid_engine::io::{FileKind, NATIVE_EXTENSION};
-
                 let mut backstage = backstage::Backstage::new(page);
-                if self.session.active().is_some_and(|d| FileKind::from_path(&d.display_title()) == Some(FileKind::Json)) {
-                    backstage.save_format = NATIVE_EXTENSION;
-                }
+                backstage.save_format = save_format;
                 self.backstage = Some(backstage);
             }
         }

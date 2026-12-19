@@ -18,8 +18,8 @@ pub trait Backend {
     fn describe(&self) -> String;
 }
 
-/// Read/write timeout on the control connection.
-const IO_TIMEOUT: Duration = Duration::from_secs(30);
+/// Read/write timeout on the control connection (longer than the server's 60 s UI wait).
+pub(crate) const IO_TIMEOUT: Duration = Duration::from_secs(70);
 /// Longest reply line accepted from the app (guards against a runaway peer).
 const MAX_REPLY: u64 = 256 * 1024 * 1024;
 
@@ -29,6 +29,14 @@ pub struct Remote {
     token: String,
     conn: Option<(BufReader<TcpStream>, TcpStream)>,
     next_id: u64,
+    io_timeout: Duration,
+}
+
+struct RoundtripError {
+    err: std::io::Error,
+    /// True once the request line was written to the socket, so retrying would risk running a
+    /// non-idempotent command twice.
+    written: bool,
 }
 
 impl Remote {
@@ -41,9 +49,18 @@ impl Remote {
 
     /// Like [`Remote::connect`] with a token the caller already has.
     pub fn connect_with_token(addr: &str, token: String) -> std::io::Result<Self> {
-        let mut r = Self { addr: addr.to_string(), token, conn: None, next_id: 1 };
+        let mut r = Self { addr: addr.to_string(), token, conn: None, next_id: 1, io_timeout: IO_TIMEOUT };
         r.reconnect()?;
         Ok(r)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_io_timeout(&mut self, timeout: Duration) {
+        self.io_timeout = timeout;
+        if let Some((reader, writer)) = self.conn.as_mut() {
+            reader.get_ref().set_read_timeout(Some(timeout)).ok();
+            writer.set_write_timeout(Some(timeout)).ok();
+        }
     }
 
     pub fn addr(&self) -> &str {
@@ -66,8 +83,8 @@ impl Remote {
             match TcpStream::connect_timeout(&sa, Duration::from_secs(2)) {
                 Ok(s) => {
                     s.set_nodelay(true).ok();
-                    s.set_read_timeout(Some(IO_TIMEOUT)).ok();
-                    s.set_write_timeout(Some(IO_TIMEOUT)).ok();
+                    s.set_read_timeout(Some(self.io_timeout)).ok();
+                    s.set_write_timeout(Some(self.io_timeout)).ok();
                     let read = s.try_clone()?;
                     let mut conn = (BufReader::new(read), s);
                     Self::authenticate(&mut conn, &self.token)?;
@@ -99,20 +116,22 @@ impl Remote {
         }
     }
 
-    fn roundtrip(&mut self, line: &str) -> std::io::Result<String> {
+    fn roundtrip(&mut self, line: &str) -> Result<String, RoundtripError> {
         if self.conn.is_none() {
-            self.reconnect()?;
+            self.reconnect().map_err(|err| RoundtripError { err, written: false })?;
         }
         let Some((reader, writer)) = self.conn.as_mut() else {
-            return Err(std::io::Error::new(std::io::ErrorKind::NotConnected, "not connected"));
+            return Err(RoundtripError { err: std::io::Error::new(std::io::ErrorKind::NotConnected, "not connected"), written: false });
         };
-        writer.write_all(line.as_bytes())?;
-        writer.write_all(b"\n")?;
-        writer.flush()?;
+        let mut msg = String::with_capacity(line.len().saturating_add(1));
+        msg.push_str(line);
+        msg.push('\n');
+        writer.write_all(msg.as_bytes()).map_err(|err| RoundtripError { err, written: false })?;
+        writer.flush().map_err(|err| RoundtripError { err, written: true })?;
         let mut reply = String::new();
-        let n = std::io::Read::take(reader, MAX_REPLY).read_line(&mut reply)?;
+        let n = std::io::Read::take(reader, MAX_REPLY).read_line(&mut reply).map_err(|err| RoundtripError { err, written: true })?;
         if n == 0 {
-            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "control channel closed"));
+            return Err(RoundtripError { err: std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "control channel closed"), written: true });
         }
         Ok(reply)
     }
@@ -123,15 +142,20 @@ impl Backend for Remote {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
         let line = json!({"id": id, "method": method, "params": params}).to_string();
-        // One retry with a fresh connection (the app may have restarted).
+        // One retry with a fresh connection only if the line was not written yet (the app may have
+        // restarted). Never resend after writing, or a slow command could run twice.
         let reply = match self.roundtrip(&line) {
             Ok(r) => r,
-            Err(_) => {
+            Err(e) if !e.written => {
                 self.conn = None;
                 self.roundtrip(&line).map_err(|e| {
                     self.conn = None;
-                    format!("Lantern Grid app at {} is not reachable: {e}", self.addr)
+                    format!("Lantern Grid app at {} is not reachable: {}", self.addr, e.err)
                 })?
+            }
+            Err(e) => {
+                self.conn = None;
+                return Err(format!("Lantern Grid app at {} did not reply: {}", self.addr, e.err));
             }
         };
         let v: Value = serde_json::from_str(reply.trim()).map_err(|e| format!("bad reply from app: {e}"))?;

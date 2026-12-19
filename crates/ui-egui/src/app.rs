@@ -694,6 +694,107 @@ mod lifecycle_tests {
     }
 
     #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn exporting_q3_final_does_not_overwrite_q3_csv() {
+        let mut app = app();
+        let (dir, workbook) = with_file(&mut app, "export-picker-path", "Q3.lgrid");
+        let existing = workbook.with_extension("csv");
+        std::fs::write(&existing, "original CSV").unwrap();
+        let chosen = dir.join("Q3.final");
+        let picker_path = chosen.to_string_lossy().into_owned();
+        app.services.pick_save = Some(Box::new(move |suggested| {
+            assert_eq!(suggested, "Q3.csv");
+            Some(picker_path.clone())
+        }));
+        app.run("cell.set", serde_json::json!({"cell": "A1", "input": "42"})).unwrap();
+
+        assert!(crate::backstage::export_as(&mut app, "csv"));
+        let ctx = egui::Context::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while app.file_work_pending() {
+            assert!(std::time::Instant::now() < deadline, "export did not complete");
+            let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+
+        assert_eq!(std::fs::read_to_string(&existing).unwrap(), "original CSV");
+        assert_eq!(std::fs::read_to_string(&chosen).unwrap(), "42\r\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn macro_workbook_save_as_defaults_to_xlsm() {
+        let mut app = app();
+        let wb = std::sync::Arc::make_mut(&mut app.session.active_mut().unwrap().wb);
+        wb.vba_project = Some(b"vba".to_vec().into());
+        let suggested = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let capture = suggested.clone();
+        app.services.pick_save = Some(Box::new(move |name| {
+            *capture.lock().unwrap() = name.to_string();
+            None
+        }));
+
+        app.run("file.saveAs", serde_json::json!({})).unwrap();
+        assert_eq!(std::path::Path::new(suggested.lock().unwrap().as_str()).extension().unwrap(), "xlsm");
+        app.open_backstage(crate::backstage::Page::SaveAs);
+        assert_eq!(app.backstage.as_ref().unwrap().save_format, "xlsm");
+        app.run("file.saveAs", serde_json::json!({"format": "xltm"})).unwrap();
+        assert_eq!(std::path::Path::new(suggested.lock().unwrap().as_str()).extension().unwrap(), "xltm");
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn changed_mtime_raises_the_save_prompt() {
+        use std::time::{Duration, UNIX_EPOCH};
+
+        let mut app = app();
+        let (dir, path) = with_file(&mut app, "changed-mtime", "book.lgrid");
+        let original = lantern_grid_engine::io::save_bytes(&app.session.doc().unwrap().wb, "book.lgrid").unwrap();
+        std::fs::write(&path, &original).unwrap();
+        // Open through the real disk path, which records the original modification time.
+        app.run("file.close", serde_json::json!({"force": true})).unwrap();
+        app.run("file.open", serde_json::json!({"path": path})).unwrap();
+        app.run("cell.set", serde_json::json!({"cell": "A1", "input": "edited"})).unwrap();
+        let job = lantern_grid_engine::cmd::file::SaveJob::new(app.session.doc().unwrap(), path.to_str().unwrap().to_owned()).unwrap();
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(UNIX_EPOCH + Duration::from_secs(946_684_800)).unwrap();
+        let error = job.write().err().expect("a queued save must also check the file");
+        assert!(lantern_grid_engine::cmd::file::is_changed_save(&error.to_string()));
+
+        app.run_or_alert("file.save", serde_json::json!({}));
+        let question = app.macros.question.take().expect("changed file requires confirmation");
+        assert_eq!(question.text, lantern_grid_engine::cmd::file::SAVE_FILE_CHANGED);
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert!(!app.file_work_pending());
+        assert!(app.session.doc().unwrap().is_dirty());
+
+        let mut confirmed = question.params;
+        confirmed["overwrite"] = question.choices[0].1["overwrite"].clone();
+        app.run(&question.command, confirmed).unwrap();
+        assert_ne!(std::fs::read(&path).unwrap(), original);
+        app.run("file.save", serde_json::json!({})).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn saving_as_xlsx_warns_before_dropping_vba() {
+        let mut app = app();
+        let (dir, path) = with_file(&mut app, "vba-save-loss", "book.xlsm");
+        let wb = std::sync::Arc::make_mut(&mut app.session.active_mut().unwrap().wb);
+        wb.vba_project = Some(b"vba".to_vec().into());
+        let plain = path.with_extension("xlsx");
+
+        app.run_or_alert("file.saveAs", serde_json::json!({"path": plain}));
+        let question = app.macros.question.take().expect("VBA loss requires confirmation");
+        assert!(question.text.contains(lantern_grid_engine::cmd::file::VBA_SAVE_LOSS));
+        assert_eq!(question.choices[1].1["format"], "xlsm");
+        assert!(!plain.exists());
+        app.run(&question.command, question.choices[0].1.clone()).unwrap();
+        assert!(plain.exists());
+        assert!(app.session.active().unwrap().wb.vba_project.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     /// Save on a CSV workbook whose other sheets or formulas would be lost asks first: Keep This
     /// Format writes it, Save as Workbook goes to Save As.
     fn saving_to_a_lossy_format_asks_keep_or_save_as_workbook() {

@@ -116,6 +116,47 @@ fn legacy_workbook_saves_in_place_and_save_as_creates_a_lgrid_copy() {
     std::fs::remove_dir(dir).unwrap();
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn editing_during_background_save_as_keeps_the_new_path_for_the_next_save() {
+    use crate::cmd::file::SaveJob;
+
+    let dir = std::env::temp_dir().join(format!("lantern-grid-save-as-{}-{}", std::process::id(), super::unique_nonce()));
+    std::fs::create_dir(&dir).unwrap();
+    let bytes = std::fs::read(golden("book.json")).unwrap();
+    for (ext, command) in [("json", "file.saveAs"), ("scjson", "file.save")] {
+        let legacy = dir.join(format!("from-{ext}.{ext}"));
+        let native = legacy.with_extension("lgrid");
+        let path = native.to_str().unwrap();
+        std::fs::write(&legacy, &bytes).unwrap();
+        let mut session = s();
+        session.execute("file.open", json!({"path": legacy})).unwrap();
+        session.execute("cell.set", json!({"cell": "B3", "input": "8"})).unwrap();
+
+        let job = SaveJob::new(session.doc().unwrap(), path.into()).unwrap();
+        job.check_format(false).unwrap();
+        session.execute("cell.set", json!({"cell": "B3", "input": "9"})).unwrap();
+        job.write().unwrap().finish(&mut session, command, json!({"path": path}));
+
+        let doc = session.doc().unwrap();
+        assert_eq!(doc.path.as_deref(), Some(path));
+        assert!(doc.is_dirty());
+        let mut reopened = s();
+        open(&mut reopened, "snapshot.lgrid", &std::fs::read(&native).unwrap());
+        assert_eq!(super::v(&reopened, "B3"), lantern_grid_core::Value::Number(8.0));
+
+        let saved = session.execute("file.save", json!({})).unwrap();
+        assert_eq!(saved["path"].as_str(), Some(path));
+        assert!(!session.doc().unwrap().is_dirty());
+        assert_eq!(std::fs::read(&legacy).unwrap(), bytes);
+        open(&mut reopened, "updated.lgrid", &std::fs::read(&native).unwrap());
+        assert_eq!(super::v(&reopened, "B3"), lantern_grid_core::Value::Number(9.0));
+        std::fs::remove_file(legacy).unwrap();
+        std::fs::remove_file(native).unwrap();
+    }
+    std::fs::remove_dir(dir).unwrap();
+}
+
 #[test]
 fn macros_in_a_newer_format_are_written_back_as_the_file_held_them() {
     // The save that splices kept macros back into `macros` goes through a JSON value.

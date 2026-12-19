@@ -88,10 +88,19 @@ pub fn open_bytes_with_password(name: &str, bytes: &[u8], password: Option<&str>
 /// the text it holds, with no number, date or boolean conversion (identifiers such as GTINs, SKUs
 /// and ZIP codes survive). It does not apply to other formats.
 pub fn open_bytes_with(name: &str, bytes: &[u8], password: Option<&str>, csv_as_text: bool) -> Result<(Workbook, Vec<String>)> {
-    if lantern_grid_xlsx::sniff(bytes) != lantern_grid_xlsx::Format::Encrypted {
-        let (mut wb, warnings) = open_plain(name, bytes, csv_as_text)?;
+    let (wb, warnings, _, _) = open_bytes_with_kind(name, bytes, password, csv_as_text)?;
+    Ok((wb, warnings))
+}
+
+/// Also reports the format that was read and whether the original was encrypted.
+pub(crate) fn open_bytes_with_kind(
+    name: &str, bytes: &[u8], password: Option<&str>, csv_as_text: bool,
+) -> Result<(Workbook, Vec<String>, FileKind, bool)> {
+    let sniffed = lantern_grid_xlsx::sniff(bytes);
+    if sniffed != lantern_grid_xlsx::Format::Encrypted {
+        let (mut wb, warnings, kind) = open_plain(name, bytes, sniffed, csv_as_text)?;
         fit_imported_rows(&mut wb);
-        return Ok((wb, warnings));
+        return Ok((wb, warnings, kind, false));
     }
     // A scheme no password opens is said straight away, rather than after asking for one.
     let decrypt_error = |e: lantern_grid_xlsx::DecryptError| EngineError::Other(decrypt_message(name, e));
@@ -100,13 +109,14 @@ pub fn open_bytes_with(name: &str, bytes: &[u8], password: Option<&str>, csv_as_
         return Err(EngineError::Other(format!("'{name}' {PASSWORD_REQUIRED}")));
     };
     let plain = lantern_grid_xlsx::decrypt(bytes, password).map_err(decrypt_error)?;
-    if lantern_grid_xlsx::sniff(&plain) == lantern_grid_xlsx::Format::Encrypted {
+    let sniffed = lantern_grid_xlsx::sniff(&plain);
+    if sniffed == lantern_grid_xlsx::Format::Encrypted {
         return Err(EngineError::Other(format!("We can't open '{name}': the encrypted file is damaged (it holds another encrypted file).")));
     }
-    let (mut wb, mut warnings) = open_plain(name, &plain, csv_as_text)?;
+    let (mut wb, mut warnings, kind) = open_plain(name, &plain, sniffed, csv_as_text)?;
     fit_imported_rows(&mut wb);
     warnings.insert(0, DECRYPTED_NOTICE.into());
-    Ok((wb, warnings))
+    Ok((wb, warnings, kind, true))
 }
 
 /// Excel auto-fits rows to their tallest font when opening a file: rows without a user-set
@@ -152,14 +162,14 @@ fn decrypt_message(name: &str, e: lantern_grid_xlsx::DecryptError) -> String {
 /// Parses bytes that aren't encrypted, then takes the workbook's macros, and the button actions
 /// xlsx has no place for, out of their hidden names, and adopts the Python cells they hold (see
 /// [`adopt_python`]) within the limits of [`enforce_python_limits`].
-fn open_plain(name: &str, bytes: &[u8], csv_as_text: bool) -> Result<(Workbook, Vec<String>)> {
-    let (mut wb, mut warnings) = read_plain(name, bytes, csv_as_text)?;
+fn open_plain(name: &str, bytes: &[u8], sniffed: lantern_grid_xlsx::Format, csv_as_text: bool) -> Result<(Workbook, Vec<String>, FileKind)> {
+    let (mut wb, mut warnings, kind) = read_plain(name, bytes, sniffed, csv_as_text)?;
     warnings.extend(crate::macros::load(&mut wb));
     crate::cmd::controls::load_action_names(&mut wb);
     warnings.extend(adopt_python(&mut wb));
     warnings.extend(enforce_python_limits(&mut wb));
     crate::cmd::data::migrate_loaded_autofilters(&mut wb);
-    Ok((wb, warnings))
+    Ok((wb, warnings, kind))
 }
 
 /// The most result cells [`adopt_python`] rebuilds from a file's cached spills, over all its
@@ -287,18 +297,48 @@ fn sane_python_output(v: &lantern_grid_core::Value) -> bool {
 }
 
 /// Parses bytes that aren't encrypted, as they are.
-fn read_plain(name: &str, bytes: &[u8], csv_as_text: bool) -> Result<(Workbook, Vec<String>)> {
+fn read_plain(name: &str, bytes: &[u8], sniffed: lantern_grid_xlsx::Format, csv_as_text: bool) -> Result<(Workbook, Vec<String>, FileKind)> {
     let kind = FileKind::from_path(name);
-    let sniffed = lantern_grid_xlsx::sniff(bytes);
     if sniffed == lantern_grid_xlsx::Format::Xls {
         let (wb, report) =
             lantern_grid_xlsx::read_xls_with(bytes, XLSX_FUNCTIONS).map_err(|e| EngineError::Other(format!("We can't open '{name}': {e}")))?;
-        return Ok((wb, report.warnings));
+        return Ok((wb, report.warnings, FileKind::Xls));
     }
     if sniffed == lantern_grid_xlsx::Format::LegacyBinary {
         return Err(EngineError::Other(format!(
             "'{name}' is a legacy binary file but not an Excel workbook (no workbook stream). Lantern Grid can't open it."
         )));
+    }
+    // Native workbooks are JSON objects. Confirm the workbook schema before treating an
+    // extensionless or misnamed JSON object as a workbook. Key order can vary.
+    let json_bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    let native: Option<Workbook> = match sniffed {
+        lantern_grid_xlsx::Format::Xlsx | lantern_grid_xlsx::Format::Ods | lantern_grid_xlsx::Format::Xlsb => None,
+        _ if kind == Some(FileKind::Json) => {
+            Some(lantern_lantern_grid_format::read(json_bytes).map_err(|e| EngineError::Other(e.to_string()))?)
+        }
+        _ if json_bytes.trim_ascii_start().starts_with(b"{") => lantern_lantern_grid_format::read(json_bytes).ok(),
+        _ => None,
+    };
+    if let Some(mut wb) = native {
+        wb.styles.rebuild_index();
+        if wb.sheets.is_empty() {
+            // The file's macros are read after this (`macros::load`), so they come along, and
+            // so do its text defaults: a save would otherwise lose them.
+            let macros = std::mem::take(&mut wb.macros_read);
+            let text_defaults = std::mem::take(&mut wb.text_defaults);
+            wb = Workbook::new();
+            wb.macros_read = macros;
+            wb.text_defaults = text_defaults;
+        }
+        // The file's band placement and cell count are derived state: rebuild them from the
+        // cells themselves, dropping what is outside the sheet grid (#1008).
+        let dropped: usize = wb.sheets.iter_mut().map(|sh| std::sync::Arc::make_mut(sh).cells.rebuild()).sum();
+        let mut warnings = Vec::new();
+        if dropped > 0 {
+            warnings.push(format!("{name}: {dropped} cells outside the 1,048,576 × 16,384 grid were dropped"));
+        }
+        return Ok((wb, warnings, FileKind::Json));
     }
     // Content wins over the extension: an ODS or XLSB package is imported as what it is,
     // whatever it is called; the extension only decides when the bytes don't say.
@@ -312,7 +352,7 @@ fn read_plain(name: &str, bytes: &[u8], csv_as_text: bool) -> Result<(Workbook, 
     if let Some(import) = import {
         let read = if import == FileKind::Ods { lantern_grid_xlsx::read_ods } else { lantern_grid_xlsx::read_xlsb };
         let (wb, report) = read(bytes).map_err(|e| EngineError::Other(format!("We can't import '{name}': {e}")))?;
-        return Ok((wb, report.warnings));
+        return Ok((wb, report.warnings, import));
     }
     // Text named `.xlsx` is read as text.
     if sniffed == lantern_grid_xlsx::Format::Xlsx || (kind == Some(FileKind::Xlsx) && sniffed != lantern_grid_xlsx::Format::Csv) {
@@ -324,37 +364,16 @@ fn read_plain(name: &str, bytes: &[u8], csv_as_text: bool) -> Result<(Workbook, 
                     _ => format!("We can't open '{name}': {e}"),
                 })
             })?;
-        return Ok((wb, report.warnings));
+        return Ok((wb, report.warnings, FileKind::Xlsx));
     }
     if let Some(read) = read_html_table(name, kind, bytes, csv_as_text) {
-        return read;
+        return read.map(|(wb, warnings)| (wb, warnings, FileKind::Html));
     }
     match kind {
-        Some(FileKind::Json) => {
-            let mut wb: Workbook = lantern_lantern_grid_format::read(bytes).map_err(|e| EngineError::Other(e.to_string()))?;
-            wb.styles.rebuild_index();
-            if wb.sheets.is_empty() {
-                // The file's macros are read after this (`macros::load`), so they come along, and
-                // so do its text defaults: a save would otherwise lose them.
-                let macros = std::mem::take(&mut wb.macros_read);
-                let text_defaults = std::mem::take(&mut wb.text_defaults);
-                wb = Workbook::new();
-                wb.macros_read = macros;
-                wb.text_defaults = text_defaults;
-            }
-            // The file's band placement and cell count are derived state: rebuild them from the
-            // cells themselves, dropping what is outside the sheet grid (#1008).
-            let dropped: usize = wb.sheets.iter_mut().map(|sh| std::sync::Arc::make_mut(sh).cells.rebuild()).sum();
-            let mut warnings = Vec::new();
-            if dropped > 0 {
-                warnings.push(format!("{name}: {dropped} cells outside the 1,048,576 × 16,384 grid were dropped"));
-            }
-            Ok((wb, warnings))
-        }
         Some(FileKind::Sylk) => {
             let (mut wb, warnings) = sylk::read(name, bytes)?;
             rename_first_sheet(&mut wb, name);
-            Ok((wb, warnings))
+            Ok((wb, warnings, FileKind::Sylk))
         }
         Some(FileKind::Tsv) => {
             let opts = lantern_grid_xlsx::CsvOptions { delimiter: b'\t', parse_values: !csv_as_text, ..Default::default() };
@@ -362,13 +381,13 @@ fn read_plain(name: &str, bytes: &[u8], csv_as_text: bool) -> Result<(Workbook, 
             // Tab is what makes it a .tsv/.txt; saved as .csv it gets the CSV default.
             wb.csv_delimiter = None;
             rename_first_sheet(&mut wb, name);
-            Ok((wb, report.warnings))
+            Ok((wb, report.warnings, FileKind::Tsv))
         }
         _ => {
             let opts = lantern_grid_xlsx::CsvOptions { delimiter: 0, parse_values: !csv_as_text, ..Default::default() };
             let (mut wb, report) = lantern_grid_xlsx::read_csv_with_report(bytes, &opts).map_err(|e| EngineError::Other(e.to_string()))?;
             rename_first_sheet(&mut wb, name);
-            Ok((wb, report.warnings))
+            Ok((wb, report.warnings, FileKind::Csv))
         }
     }
 }
@@ -568,6 +587,16 @@ pub fn save_losses(wb: &Workbook, kind: FileKind) -> Vec<&'static str> {
         lost.push("formulas");
     }
     lost
+}
+
+/// Whether a supported workbook save would omit its VBA project.
+pub fn drops_vba_project(wb: &Workbook, path: &str, kind: FileKind) -> bool {
+    wb.vba_project.is_some()
+        && match kind {
+            FileKind::Xlsx => !lantern_grid_xlsx::XlsxKind::from_path(path).is_macro_enabled(),
+            FileKind::Csv | FileKind::Tsv | FileKind::Html => true,
+            FileKind::Json | FileKind::Xls | FileKind::Xlsb | FileKind::Ods | FileKind::Sylk => false,
+        }
 }
 
 /// [`save_bytes`] for the file at `path`: relative paths to linked workbooks are rewritten for
@@ -1043,8 +1072,12 @@ pub(crate) fn script_sandbox_check(path: &str) -> Result<()> {
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_READ_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub fn read_file(path: &str) -> Result<Vec<u8>> {
+    read_file_with_mtime(path).map(|(bytes, _)| bytes)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn read_file_with_mtime(path: &str) -> Result<(Vec<u8>, Option<std::time::SystemTime>)> {
     use std::io::Read;
     script_sandbox_check(path)?;
     // Checked before opening: opening a FIFO nobody writes to blocks the calling (GUI) thread.
@@ -1056,7 +1089,8 @@ pub fn read_file(path: &str) -> Result<Vec<u8>> {
     let f = std::fs::File::open(path).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     // A symlink to an endless device reports length 0 but streams forever, so metadata
     // alone never bounds the read: require a real file and cap the bytes actually taken.
-    if !f.metadata().map_err(|e| EngineError::Other(format!("{path}: {e}")))?.is_file() {
+    let metadata = f.metadata().map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    if !metadata.is_file() {
         return Err(EngineError::Other(format!("{path}: only regular files can be opened")));
     }
     let mut buf = Vec::new();
@@ -1065,17 +1099,21 @@ pub fn read_file(path: &str) -> Result<Vec<u8>> {
     if buf.len() as u64 > MAX_READ_BYTES {
         return Err(EngineError::Other("files larger than 2 GB aren't supported".into()));
     }
-    Ok(buf)
+    Ok((buf, metadata.modified().ok()))
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn read_file(path: &str) -> Result<Vec<u8>> {
+pub(crate) fn read_file_with_mtime(path: &str) -> Result<(Vec<u8>, Option<std::time::SystemTime>)> {
     script_sandbox_check(path)?;
     Err(EngineError::Other(format!("{path}: no file system in the browser")))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
+    write_file_checked(path, bytes, || Ok(())).map(|_| ())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn write_file_checked(path: &str, bytes: &[u8], check: impl FnOnce() -> Result<()>) -> Result<Option<std::time::SystemTime>> {
     use std::io::Write;
     script_sandbox_check(path)?;
     // Write to a temporary file, then rename: a crash never leaves a half-written workbook.
@@ -1135,6 +1173,12 @@ pub fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
         EngineError::Other(format!("{path}: {e}"))
     })?;
     drop(f);
+    // Read the timestamp of our own write, even if another writer replaces the destination.
+    let modified = std::fs::metadata(&tmp).and_then(|metadata| metadata.modified()).ok();
+    if let Err(err) = check() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err);
+    }
     std::fs::rename(&tmp, path).map_err(|e| {
         // A write or rename that fails (full disk, the workbook locked by another app) leaves
         // no temporary file beside the user's workbook.
@@ -1150,7 +1194,7 @@ pub fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
             let _ = d.sync_all();
         }
     }
-    Ok(())
+    Ok(modified)
 }
 
 /// True when a flush failed only because the file system cannot do it: on Unix ENOTTY (25, what
@@ -1179,7 +1223,11 @@ fn restored_mode(old: u32, group_kept: bool) -> u32 {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn write_file(path: &str, _bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_file_checked(
+    path: &str,
+    _bytes: &[u8],
+    _check: impl FnOnce() -> Result<()>,
+) -> Result<Option<std::time::SystemTime>> {
     script_sandbox_check(path)?;
     Err(EngineError::Other(format!("{path}: no file system in the browser")))
 }

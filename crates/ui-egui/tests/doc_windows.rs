@@ -150,6 +150,21 @@ fn sent_to(sent: &[(ViewportId, ViewportCommand)], vp: ViewportId, cmd: &Viewpor
 }
 
 #[test]
+fn a_held_quit_leaves_the_native_root_workbook_open() {
+    let mut desk = Desk::new(true);
+    let root = desk.windows.root_window().unwrap();
+    let (_sender, receiver) = std::sync::mpsc::channel();
+    assert!(desk.app.printing.begin(receiver).is_ok());
+    let sent = desk.frame_with(SheetApp::request_quit);
+    assert!(sent_to(&sent, ViewportId::ROOT, &ViewportCommand::Close));
+
+    let sent = desk.close(root);
+    assert!(sent_to(&sent, ViewportId::ROOT, &ViewportCommand::CancelClose));
+    assert!(!desk.app.allow_close);
+    assert_eq!(desk.windows.root_window(), Some(root));
+}
+
+#[test]
 fn each_window_keeps_its_own_selection_and_draft() {
     let mut desk = Desk::new(true);
     desk.app.run("file.new", json!({})).unwrap();

@@ -772,3 +772,57 @@ fn stdio_cancel_and_batch_transcript() {
     assert_eq!(replies[2], json!([{"jsonrpc": "2.0", "id": 2, "result": {}}]));
     assert_eq!(replies[3], json!({"jsonrpc": "2.0", "id": 3, "result": {}}));
 }
+
+#[test]
+fn slow_server_yields_one_execution() {
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    assert!(crate::backend::IO_TIMEOUT > Duration::from_secs(60));
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let addr = listener.local_addr().unwrap();
+    listener.set_nonblocking(true).unwrap();
+
+    let executions = Arc::new(AtomicUsize::new(0));
+    let done = Arc::new(AtomicBool::new(false));
+    let exec_bg = Arc::clone(&executions);
+    let done_bg = Arc::clone(&done);
+
+    let handle = std::thread::spawn(move || {
+        while !done_bg.load(Ordering::Acquire) {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(Duration::from_millis(10));
+                continue;
+            };
+            stream.set_nonblocking(false).unwrap();
+            let exec_conn = Arc::clone(&exec_bg);
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    return;
+                }
+                let _ = writeln!(stream, r#"{{"id":0,"ok":true,"result":{{"authenticated":true}}}}"#);
+                let _ = stream.flush();
+                line.clear();
+                if reader.read_line(&mut line).unwrap_or(0) > 0 {
+                    exec_conn.fetch_add(1, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(400));
+                    let _ = writeln!(stream, r#"{{"id":1,"ok":true,"result":{{}}}}"#);
+                }
+            });
+        }
+    });
+
+    let mut remote = Remote::connect_with_token(&addr.to_string(), "test-token-0123456789".into()).unwrap();
+    remote.set_io_timeout(Duration::from_millis(150));
+    let res = remote.call("engine.execute", json!({"command": "edit.insertRows"}));
+    assert!(res.is_err(), "expected timeout error, got {res:?}");
+    std::thread::sleep(Duration::from_millis(100));
+    done.store(true, Ordering::Release);
+    let _ = handle.join();
+    assert_eq!(executions.load(Ordering::SeqCst), 1);
+}

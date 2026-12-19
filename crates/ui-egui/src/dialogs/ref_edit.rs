@@ -386,8 +386,9 @@ pub(super) fn ref_edit(app: &SheetApp, ui: &mut egui::Ui, d: &mut Dialog, key: &
         }
         let t = theme::Tokens::get(ui.ctx());
         let (icon, tip) = if collapsed { (Icon::Expand, "Expand dialog") } else { (Icon::Collapse, "Collapse dialog") };
+        let tip = lang.tr(tip);
         let b = crate::widgets::icon_button(ui, icon, t.text_dim, tip, vec2(22.0, 20.0));
-        let name = lang.tr(tip).to_string();
+        let name = tip.to_string();
         b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
         if b.clicked() {
             if collapsed {

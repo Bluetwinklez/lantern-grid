@@ -30,6 +30,51 @@ fn test_app() -> SheetApp {
 }
 
 #[test]
+fn quit_requires_explicit_force_when_a_background_workbook_is_dirty() {
+    let ctx = egui::Context::default();
+    let mut app = test_app();
+    app.run("cell.set", json!({"cell": "A1", "input": "unsaved"})).unwrap();
+    app.session.new_workbook();
+    assert!(!app.session.active().unwrap().is_dirty());
+    assert!(app.session.documents()[0].is_dirty());
+
+    let cases = [
+        (json!({}), false),
+        (json!({"force": false}), false),
+        (json!({"force": "true"}), false),
+        (json!({"force": true}), true),
+    ];
+    for (params, accepted) in cases {
+        let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
+            let Outcome::Done(reply) = handle(&mut app, ctx, "app.quit", &params) else {
+                panic!("quit must reply immediately");
+            };
+            assert_eq!(reply["ok"], accepted, "{reply}");
+            if !accepted {
+                assert!(reply["error"].as_str().unwrap().contains("force:true"));
+            }
+        });
+        let close_sent = output.viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|viewport| {
+            viewport.commands.iter().any(|command| matches!(command, egui::ViewportCommand::Close))
+        });
+        assert_eq!(close_sent, accepted);
+        assert_eq!(app.allow_close, accepted);
+        assert!(app.dialog.is_none());
+        assert!(app.session.documents()[0].is_dirty());
+    }
+}
+
+#[test]
+fn quit_accepts_clean_workbooks_without_force() {
+    let mut app = test_app();
+    let Outcome::Done(reply) = handle(&mut app, &egui::Context::default(), "app.quit", &json!({})) else {
+        panic!("quit must reply immediately");
+    };
+    assert_eq!(reply["ok"], true);
+    assert!(app.allow_close);
+}
+
+#[test]
 /// Checks that oversized click/drag counts are refused without changing already queued batches, that queued input counts toward the budget, and that normal gestures still queue fully.
 fn oversized_pointer_requests_are_refused_and_leave_the_queue_alone() {
     let mut app = test_app();

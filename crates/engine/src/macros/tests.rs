@@ -739,3 +739,57 @@ fn the_storage_rules_hold_together_through_both_formats() {
     let bytes = crate::io::save_bytes(&wb, "book.xlsx").unwrap();
     assert_eq!(names_of(&lantern_grid_xlsx::read_xlsx(&bytes).unwrap().0), ["_gc_macro_0_0", "_gc_macro_1_0", "_gc_macro_2_0"]);
 }
+
+#[test]
+fn macro_approval_prompt_shows_resolved_path_and_reasks_when_cell_derived_path_changes() {
+    let dir = std::env::temp_dir().join(format!("lantern_grid_macro_path_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let mut s = crate::Session::new();
+    s.approval_policy = crate::macros::policy::ApprovalPolicy::HostOnly;
+    s.new_workbook();
+    s.execute("range.setValues", json!({"range": "A1:B2", "values": [["Out", "Other"], [1, 2]]})).unwrap();
+
+    let path_template = dir.join("{{Input.col(\"Out\").cell(1,1)}}").to_string_lossy().into_owned();
+    s.execute(
+        "macro.save",
+        json!({
+            "name": "ExportCol",
+            "inputs": [{"name": "Input", "header": true, "defaultRef": "A1:B2"}],
+            "permissions": ["file.exportPdf"],
+            "steps": [{"command": "file.exportPdf", "params": {"path": path_template}}]
+        }),
+    )
+    .unwrap();
+
+    let first_pdf = dir.join("A1.pdf");
+    let first_str = first_pdf.to_string_lossy().to_string();
+
+    // First run asks for approval and the prompt text includes the resolved .pdf path.
+    let err = s.execute("macro.run", json!({"name": "ExportCol"})).unwrap_err();
+    assert!(matches!(err, crate::EngineError::Approve(_)), "{err}");
+    assert!(err.to_string().contains(&first_str), "prompt missing path {first_str}: {err}");
+
+    let checked = s.execute("macro.check", json!({"name": "ExportCol"})).unwrap();
+    let needs = checked["needsApproval"].as_array().unwrap();
+    assert!(needs.iter().any(|v| v.as_str().is_some_and(|t| t.contains(&first_str))), "{checked}");
+
+    // Approve via host prompt and run.
+    s.set_host_approval(true);
+    s.execute("macro.run", json!({"name": "ExportCol", "approve": true})).unwrap();
+    s.set_host_approval(false);
+    assert!(first_pdf.exists(), "approved run should write {first_str}");
+
+    // Same resolved path does not re-ask.
+    s.execute("macro.run", json!({"name": "ExportCol"})).unwrap();
+
+    // Changing the header cells changes the cell-derived path from A1.pdf to B1.pdf, so it re-asks.
+    s.execute("range.setValues", json!({"range": "A1:B1", "values": [["Old", "Out"]]})).unwrap();
+    let second_pdf = dir.join("B1.pdf");
+    let second_str = second_pdf.to_string_lossy().to_string();
+    let err = s.execute("macro.run", json!({"name": "ExportCol"})).unwrap_err();
+    assert!(matches!(err, crate::EngineError::Approve(_)), "{err}");
+    assert!(err.to_string().contains(&second_str), "prompt missing updated path {second_str}: {err}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

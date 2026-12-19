@@ -6,6 +6,8 @@ use lantern_grid_ui_egui::{Inbox, Services, SheetApp};
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::JsValue;
 
+use crate::before_unload::BeforeUnload;
+
 const CANVAS_ID: &str = "lantern_grid_canvas";
 const LOADING_ID: &str = "lantern_grid_loading";
 
@@ -102,7 +104,9 @@ pub fn start() {
                         bridge.post_ready();
                     }
                     crate::api::install(&mut app, cc.egui_ctx.clone());
-                    Ok(Box::new(WebShell { app, inbox, bridge: app_bridge, prefs }))
+                    let mut shell = WebShell { app, inbox, bridge: app_bridge, prefs, before_unload: None };
+                    shell.sync_before_unload();
+                    Ok(Box::new(shell))
                 }),
             )
             .await;
@@ -131,6 +135,15 @@ struct WebShell {
     inbox: Inbox,
     bridge: Option<crate::host::Bridge>,
     prefs: crate::prefs::PrefsSync,
+    before_unload: Option<BeforeUnload>,
+}
+
+impl WebShell {
+    fn sync_before_unload(&mut self) {
+        if self.bridge.is_none() {
+            BeforeUnload::sync(&mut self.before_unload, &self.app.session);
+        }
+    }
 }
 
 fn local_storage() -> Option<web_sys::Storage> {
@@ -161,6 +174,7 @@ impl eframe::App for WebShell {
         }
         self.app.logic(ctx);
         self.app.close_path(ctx);
+        self.sync_before_unload();
         // Store changed preferences straight away: a reload or closed tab runs no exit code (#1562).
         let changed = self.prefs.changed(&self.app);
         if !changed.is_empty() {
@@ -188,6 +202,7 @@ impl eframe::App for WebShell {
         if let Some(bridge) = &self.bridge {
             bridge.sync(&mut self.app);
         }
+        self.sync_before_unload();
     }
 }
 
@@ -201,7 +216,7 @@ fn services(inbox: Inbox, ctx: egui::Context) -> Services {
             let ctx = ctx.clone();
             wasm_bindgen_futures::spawn_local(async move {
                 let Some(file) = rfd::AsyncFileDialog::new()
-                    .add_filter("Spreadsheets", &["lgrid", "json", "scjson", "xlsx", "xlsm", "xls", "xlsb", "ods", "csv", "tsv", "txt", "slk"])
+                    .add_filter("Spreadsheets", &["lgrid", "json", "scjson", "xlsx", "xlsm", "xltm", "xls", "xlsb", "ods", "csv", "tsv", "txt", "slk"])
                     .pick_file()
                     .await
                 else {
@@ -354,6 +369,7 @@ fn mime_for(name: &str) -> &'static str {
     match name.rsplit('.').next().map(str::to_ascii_lowercase).as_deref() {
         Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         Some("xlsm") => "application/vnd.ms-excel.sheet.macroEnabled.12",
+        Some("xltm") => "application/vnd.ms-excel.template.macroEnabled.12",
         Some("xlsb") => "application/vnd.ms-excel.sheet.binary.macroEnabled.12",
         Some("ods") => "application/vnd.oasis.opendocument.spreadsheet",
         Some("csv") => "text/csv",
@@ -390,6 +406,7 @@ fn download(name: &str, bytes: &[u8]) -> Result<(), String> {
             "lgrid" => "Lantern Grid Workbook (*.lgrid)",
             "xlsx" => "Open XML Workbook (*.xlsx)",
             "xlsm" => "Open XML Macro-Enabled Workbook (*.xlsm)",
+            "xltm" => "Open XML Macro-Enabled Template (*.xltm)",
             "xlsb" => "Binary Workbook (*.xlsb)",
             "ods" => "OpenDocument Spreadsheet (*.ods)",
             "csv" => "CSV (Comma delimited) (*.csv)",
@@ -404,7 +421,8 @@ fn download(name: &str, bytes: &[u8]) -> Result<(), String> {
         };
 
         let type_obj = js_sys::Object::new();
-        let _ = js_sys::Reflect::set(&type_obj, &JsValue::from_str("description"), &JsValue::from_str(type_desc));
+        let lang = lantern_grid_ui_egui::i18n::Language::system();
+        let _ = js_sys::Reflect::set(&type_obj, &JsValue::from_str("description"), &JsValue::from_str(lang.tr(type_desc)));
         let _ = js_sys::Reflect::set(&type_obj, &JsValue::from_str("accept"), &accept_obj);
 
         let types_arr = js_sys::Array::new();

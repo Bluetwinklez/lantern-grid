@@ -140,7 +140,7 @@ impl DocWindows {
         }
         if self.list.is_empty() {
             if self.quit_with_last_window {
-                if !app.allow_close {
+                if !app.allow_close && !app.close_blocked() {
                     app.allow_close = true;
                     ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
                 }
@@ -231,10 +231,11 @@ impl DocWindows {
     /// A window's close button. Returns the window to bring forward when the close needs an
     /// answer (or moved focus); `None` when nothing changed.
     /// The root window's close request is held by the app's close path ([`SheetApp::close_decision`]),
-    /// so closing it closes only its workbook window, as for any other window.
+    /// so closing it closes only its workbook window, as for any other window. A blocked root close
+    /// leaves the workbook window open too.
     fn close_requested(&mut self, app: &mut SheetApp, id: WindowId) -> Option<u64> {
-        if app.allow_close {
-            // Quitting: every workbook has been answered for; the root's close ends the app.
+        if app.allow_close || (self.viewports.root() == Some(id) && app.close_blocked()) {
+            // The app handles an authorized quit or holds the root close while a job runs.
             return None;
         }
         let window = *self.list.get(id)?;

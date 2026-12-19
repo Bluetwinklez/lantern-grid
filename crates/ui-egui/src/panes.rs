@@ -141,6 +141,7 @@ fn watch(app: &mut SheetApp, ui: &mut Ui) {
 
 /// Lists the sheet's objects and dispatches select, bring-forward, send-backward and delete.
 fn selection(app: &mut SheetApp, ui: &mut Ui) {
+    let lang = app.ui.language;
     let list = app.session.run("arrange.selectionPane", json!({})).unwrap_or(Json::Null);
     let items = list.as_array().cloned().unwrap_or_default();
     if items.is_empty() {
@@ -155,10 +156,14 @@ fn selection(app: &mut SheetApp, ui: &mut Ui) {
             if ui.selectable_label(sel, it["name"].as_str().unwrap_or("")).clicked() {
                 app.selected_object = obj;
             }
-            if ui.small_button("▲").on_hover_text("Bring Forward").clicked() {
+            let up = ui.small_button("▲");
+            up.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, lang.tr("Bring Forward")));
+            if up.on_hover_text(lang.tr("Bring Forward")).clicked() {
                 app.run_or_alert("arrange.bringForward", json!({"kind": kind, "id": id}));
             }
-            if ui.small_button("▼").on_hover_text("Send Backward").clicked() {
+            let down = ui.small_button("▼");
+            down.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, lang.tr("Send Backward")));
+            if down.on_hover_text(lang.tr("Send Backward")).clicked() {
                 app.run_or_alert("arrange.sendBackward", json!({"kind": kind, "id": id}));
             }
             if crate::widgets::icon_button(ui, crate::icons::Icon::Close, Tokens::get(ui.ctx()).text_dim, "Delete", vec2(18.0, 18.0)).clicked() {

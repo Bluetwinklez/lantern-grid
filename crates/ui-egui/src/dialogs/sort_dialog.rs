@@ -50,7 +50,7 @@ pub(super) fn open(app: &mut SheetApp, params: &Json) -> Option<Dialog> {
     let (sheet, range, header) = match lantern_grid_engine::cmd::data::sort_context(&app.session, params) {
         Ok(context) => context,
         Err(e) => {
-            app.message = Some(("Sort".into(), crate::clean_error(&e.to_string())));
+            app.message = Some((app.ui.language.tr("Sort").into(), crate::clean_error(&e.to_string())));
             return None;
         }
     };
@@ -58,7 +58,7 @@ pub(super) fn open(app: &mut SheetApp, params: &Json) -> Option<Dialog> {
     if app.session.active().is_some_and(|doc| doc.wb.active_sheet() != sheet)
         && let Err(e) = app.run("sheet.activate", json!({"sheet": sheet}))
     {
-        app.message = Some(("Sort".into(), crate::clean_error(&e)));
+        app.message = Some((app.ui.language.tr("Sort").into(), crate::clean_error(&e)));
         return None;
     }
     // An open filter menu would take the Enter that confirms Sort (and apply its filter).
@@ -112,7 +112,7 @@ pub(super) fn restore_selection(app: &mut SheetApp, d: &mut Dialog) {
 /// The reason `id` is refused while Sort is open, if it is.
 pub(crate) fn refuse_sheet_change(app: &SheetApp, id: &str) -> Option<String> {
     (app.dialog.as_ref().is_some_and(|d| d.name == "sort") && SHEET_COMMANDS.contains(&id))
-        .then(|| "Close the Sort dialog before switching or changing worksheets.".into())
+        .then(|| app.ui.language.tr("Close the Sort dialog before switching or changing worksheets.").into())
 }
 
 /// The grid ignores the mouse while Sort is open, so the selection cannot change under the dialog.
@@ -222,27 +222,27 @@ pub(super) fn sort(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, confir
     ui.horizontal_wrapped(|ui| {
         // Levels are not limited by the columns, allow the same column twice (up to 64 levels).
         let next_column = next_level_column(&choices, &levels, selected);
-        if text_icon_button(ui, Icon::Plus, t.accent, "Add Level", levels.len() < 64 && next_column.is_some()).clicked()
+        if text_icon_button(ui, Icon::Plus, t.accent, lang.tr("Add Level"), levels.len() < 64 && next_column.is_some()).clicked()
             && let Some(next) = next_column
         {
             levels.push(json!({"column": next, "order": "asc"}));
             selected = levels.len() - 1;
         }
-        if text_icon_button(ui, Icon::Close, t.danger, "Delete Level", !levels.is_empty()).clicked() && selected < levels.len() {
+        if text_icon_button(ui, Icon::Close, t.danger, lang.tr("Delete Level"), !levels.is_empty()).clicked() && selected < levels.len() {
             levels.remove(selected);
             selected = selected.saturating_sub(1);
         }
-        if text_icon_button(ui, Icon::Copy, t.text, "Copy Level", !levels.is_empty() && levels.len() < 64).clicked()
+        if text_icon_button(ui, Icon::Copy, t.text, lang.tr("Copy Level"), !levels.is_empty() && levels.len() < 64).clicked()
             && let Some(lv) = levels.get(selected).cloned()
         {
             levels.insert(selected + 1, lv);
             selected += 1;
         }
-        if icon_button(ui, Icon::ChevronUp, t.text, "Move Up", selected > 0).clicked() {
+        if icon_button(ui, Icon::ChevronUp, t.text, lang.tr("Move Up"), selected > 0).clicked() {
             levels.swap(selected, selected - 1);
             selected -= 1;
         }
-        if icon_button(ui, Icon::Chevron, t.text, "Move Down", selected + 1 < levels.len()).clicked() {
+        if icon_button(ui, Icon::Chevron, t.text, lang.tr("Move Down"), selected + 1 < levels.len()).clicked() {
             levels.swap(selected, selected + 1);
             selected += 1;
         }
@@ -273,7 +273,7 @@ pub(super) fn sort(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, confir
         }
         // The range has no sheet name, so it must not be read against another worksheet.
         let failure = if sheet_key(app) != d.sort.home {
-            Some("Return to the original worksheet to sort, or cancel.".to_string())
+            Some(lang.tr("Return to the original worksheet to sort, or cancel.").to_string())
         } else {
             app.run("data.sort", p).err().map(|e| crate::clean_error(&e))
         };

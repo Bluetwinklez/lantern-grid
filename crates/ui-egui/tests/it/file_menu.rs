@@ -329,6 +329,8 @@ fn save_as_downloads_a_legacy_native_workbook_as_lgrid() {
 fn save_as_offers_pdf_and_leaves_the_workbook_file_alone() {
     let dir = std::env::temp_dir().join(format!("lantern-grid-save-as-type-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
+    let existing = dir.join("Report.pdf");
+    std::fs::write(&existing, b"original PDF").unwrap();
     let asked = Arc::new(Mutex::new(Vec::<String>::new()));
     let (capture, target) = (asked.clone(), dir.clone());
     let mut h = harness(Services {
@@ -345,7 +347,8 @@ fn save_as_offers_pdf_and_leaves_the_workbook_file_alone() {
     click(&mut h, "Browse…");
     assert!(asked.lock().unwrap().first().is_some_and(|s| s.ends_with(".pdf")), "the picker is offered a .pdf name");
     crate::support::wait_for_file_work(&mut h);
-    assert!(std::fs::read(dir.join("Report.pdf")).unwrap().starts_with(b"%PDF-"));
+    assert!(std::fs::read(dir.join("Report")).unwrap().starts_with(b"%PDF-"));
+    assert_eq!(std::fs::read(&existing).unwrap(), b"original PDF");
     let d = h.state().session.active().unwrap();
     assert!(d.path.is_none() && d.is_dirty(), "a PDF is a copy, not the workbook's file");
     let _ = std::fs::remove_dir_all(&dir);
@@ -549,13 +552,16 @@ fn pdf_picker_harness(dir: &std::path::Path) -> (Arc<Mutex<Vec<String>>>, egui_k
 fn the_palette_export_as_pdf_asks_where_to_save() {
     let dir = std::env::temp_dir().join(format!("lantern-grid-export-pdf-palette-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
+    let existing = dir.join("Report.pdf");
+    std::fs::write(&existing, b"original PDF").unwrap();
     let (asked, mut h) = pdf_picker_harness(&dir);
     h.state_mut().run("cell.set", serde_json::json!({"cell": "A1", "input": "42"})).unwrap();
     // The palette and menus go through run_or_alert.
     h.state_mut().run_or_alert("file.exportPdf", serde_json::json!({}));
     crate::support::wait_for_file_work(&mut h);
     assert!(asked.lock().unwrap().first().is_some_and(|s| s.ends_with(".pdf")), "the picker is offered a .pdf name");
-    assert!(std::fs::read(dir.join("Report.pdf")).unwrap().starts_with(b"%PDF-"), "the PDF is written, whatever extension the picker returned");
+    assert!(std::fs::read(dir.join("Report.xlsx")).unwrap().starts_with(b"%PDF-"), "the PDF is written to the picker path");
+    assert_eq!(std::fs::read(&existing).unwrap(), b"original PDF");
     assert!(h.state().message.is_none());
     let d = h.state().session.active().unwrap();
     assert!(d.path.is_none(), "a PDF is a copy, not the workbook's file");

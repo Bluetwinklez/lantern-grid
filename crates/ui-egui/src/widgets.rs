@@ -66,6 +66,9 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, color: Color32, tip: &str, size: egu
         ui.painter().rect_filled(rect, 4.0, t.hover);
     }
     icons::paint(ui.painter(), Rect::from_center_size(rect.center(), vec2(16.0, 16.0)), icon, color);
+    let enabled = ui.is_enabled();
+    let name = tr(ui, tip).replace('\n', " ");
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &name));
     resp.on_hover_text(tip_text(ui, tip))
 }
 
@@ -80,7 +83,11 @@ pub fn glyph_button(ui: &mut Ui, ch: char, tip: &str) -> Response {
     }
     // An unknown future character without a fallback icon still gets a readable label.
     let label = if has_glyph { ch.to_string() } else { format!("U+{:04X}", ch as u32) };
-    ui.button(label).on_hover_text(tip_text(ui, tip))
+    let enabled = ui.is_enabled();
+    let name = tr(ui, tip).replace('\n', " ");
+    let resp = ui.button(label);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &name));
+    resp.on_hover_text(tip_text(ui, tip))
 }
 
 /// A toggle-able small button (e.g. Bold) showing a checked state.
@@ -94,6 +101,9 @@ pub fn toggle_button(ui: &mut Ui, icon: Icon, on: bool, tip: &str) -> Response {
         ui.painter().rect_filled(rect, 4.0, t.hover);
     }
     icons::paint(ui.painter(), Rect::from_center_size(rect.center(), vec2(16.0, 16.0)), icon, t.text);
+    let enabled = ui.is_enabled();
+    let name = tr(ui, tip).replace('\n', " ");
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, &name));
     resp.on_hover_text(tip_text(ui, tip))
 }
 
@@ -260,6 +270,10 @@ pub fn split_button(ui: &mut Ui, icon: Icon, accent: Option<Color32>, tip: &str)
         ui.painter().rect_filled(Rect::from_min_size(pos2(main.left() + 4.0, main.bottom() - 5.0), vec2(17.0, 3.0)), 0.0, c);
     }
     icons::paint(ui.painter(), Rect::from_center_size(arrow.center(), vec2(10.0, 10.0)), Icon::Chevron, t.text_dim);
+    let name = tr(ui, tip).replace('\n', " ");
+    let enabled = ui.is_enabled();
+    m.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &name));
+    a.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, format!("{name} options")));
     (m.on_hover_text(tip_text(ui, tip)).clicked(), a)
 }
 

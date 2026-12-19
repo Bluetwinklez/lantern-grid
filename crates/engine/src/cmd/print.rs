@@ -248,11 +248,19 @@ pub(super) fn export_pdf_snapshot(wb: &Workbook, title: &str, path: &str, p: &Js
     Ok((write_pdf(pdf.bytes, pdf.pages, p)?, notice))
 }
 
+/// Forces a `.pdf` extension on PDF/print output paths unless they already end in `.pdf`
+/// (case-insensitive).
+pub(crate) fn ensure_pdf_extension(path: &str) -> String {
+    let has_pdf = std::path::Path::new(path).extension().and_then(std::ffi::OsStr::to_str).is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+    if has_pdf { path.to_string() } else { format!("{path}.pdf") }
+}
+
 fn write_pdf(bytes: Vec<u8>, pages: usize, p: &Json) -> Result<Json> {
     match str_param(p, "path").filter(|x| !x.is_empty()) {
         Some(path) => {
-            crate::io::write_file(path, &bytes)?;
-            Ok(json!({"pages": pages, "bytes": bytes.len(), "path": path}))
+            let target = ensure_pdf_extension(path);
+            crate::io::write_file(&target, &bytes)?;
+            Ok(json!({"pages": pages, "bytes": bytes.len(), "path": target}))
         }
         None => Ok(json!({"pages": pages, "bytes": bytes.len(), "base64": crate::io::base64_encode(&bytes)})),
     }
@@ -262,8 +270,9 @@ fn print(s: &mut Session, p: &Json) -> Result<Json> {
     let (bytes, pages) = build_pdf(s, p, "file.print")?;
     let mut out = json!({"pages": pages, "bytes": bytes.len(), "base64": crate::io::base64_encode(&bytes)});
     if let Some(path) = str_param(p, "path").filter(|x| !x.is_empty()) {
-        crate::io::write_file(path, &bytes)?;
-        out["path"] = json!(path);
+        let target = ensure_pdf_extension(path);
+        crate::io::write_file(&target, &bytes)?;
+        out["path"] = json!(target);
     }
     Ok(out)
 }

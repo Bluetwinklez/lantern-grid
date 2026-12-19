@@ -199,9 +199,9 @@ fn services() -> Services {
         })),
         pick_open: Some(Box::new(|| {
             rfd::FileDialog::new()
-                .add_filter("Spreadsheets", &["lgrid", "json", "scjson", "xlsx", "xlsm", "xls", "xlsb", "ods", "csv", "tsv", "txt", "slk"])
+                .add_filter("Spreadsheets", &["lgrid", "json", "scjson", "xlsx", "xlsm", "xltm", "xls", "xlsb", "ods", "csv", "tsv", "txt", "slk"])
                 .add_filter("Lantern Grid Workbook", &["lgrid", "json", "scjson"])
-                .add_filter("Open XML Workbook", &["xlsx", "xlsm"])
+                .add_filter("Open XML Workbook", &["xlsx", "xlsm", "xltm"])
                 .add_filter("Legacy Binary Workbook (import)", &["xls"])
                 .add_filter("Binary Workbook (data import)", &["xlsb"])
                 .add_filter("OpenDocument Spreadsheet (data import)", &["ods"])
@@ -219,8 +219,10 @@ fn services() -> Services {
             let path = std::path::Path::new(suggested);
             let stem = path.file_stem().and_then(std::ffi::OsStr::to_str).unwrap_or("Book1").to_string();
             // The suggested name's type (an export asks for .pdf, .csv or .html) comes first.
-            const TYPES: [(&str, &str); 5] = [
+            const TYPES: [(&str, &str); 7] = [
                 ("Open XML Workbook (.xlsx)", "xlsx"),
+                ("Open XML Macro-Enabled Workbook (*.xlsm)", "xlsm"),
+                ("Open XML Macro-Enabled Template (*.xltm)", "xltm"),
                 ("Lantern Grid Workbook (.lgrid)", "lgrid"),
                 ("CSV UTF-8 (.csv)", "csv"),
                 ("Web Page (.html)", "html"),
@@ -229,8 +231,9 @@ fn services() -> Services {
             let ext = path.extension().and_then(std::ffi::OsStr::to_str).map(str::to_ascii_lowercase).filter(|e| TYPES.iter().any(|(_, x)| x == e));
             let ext = ext.unwrap_or_else(|| "xlsx".to_string());
             let mut dialog = rfd::FileDialog::new().set_file_name(format!("{stem}.{ext}"));
+            let lang = lantern_grid_ui_egui::i18n::Language::system();
             for (label, x) in TYPES.iter().filter(|(_, x)| *x == ext).chain(TYPES.iter().filter(|(_, x)| *x != ext)) {
-                dialog = dialog.add_filter(*label, &[*x]);
+                dialog = dialog.add_filter(lang.tr(label), &[*x]);
             }
             dialog.save_file().and_then(|p| p.to_str().map(str::to_string))
         })),

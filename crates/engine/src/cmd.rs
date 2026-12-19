@@ -252,6 +252,686 @@ fn test_commands() -> std::sync::MutexGuard<'static, Vec<&'static CommandSpec>> 
     }
 }
 
+// ---------------------------------------------------------------- param validation
+
+/// Top-level JSON object keys accepted by each built-in command (`None` for test-only commands).
+pub(crate) fn allowed_params(id: &str) -> Option<&'static [&'static str]> {
+    Some(match id {
+        // file.rs
+        "file.new" => &["sample"],
+        "file.open" => &["path", "base64", "name", "password", "csvAsText", "readOnly", "modifyPassword"],
+        "file.save" => &["path", "keepFormat", "overwrite"],
+        "file.saveAs" => &["path", "format", "keepFormat", "overwrite"],
+        "file.saveBytes" => &["format"],
+        "file.close" => &["document", "force"],
+        "file.exportCsv" => &["path", "sheet", "range", "cell", "exactPath", "values"],
+        "file.exportHtml" => &["path", "sheet", "range", "cell", "exactPath"],
+        "file.properties" => &["title", "subject", "author", "company", "keywords", "description"],
+        "file.options" | "window.list" => &[],
+        "window.activate" => &["index", "window", "doc"],
+        "window.close" => &["window", "doc", "force"],
+
+        // recovery.rs
+        "file.recovery.list" => &[],
+        "file.recovery.open" | "file.recovery.discard" => &["id"],
+
+        // edit/*
+        "cell.set" => &["cell", "sheet", "range", "array", "dateSerial", "input", "value", "dateRegion"],
+        "range.setValues" => &["range", "cell", "sheet", "values", "parse"],
+        "range.fill" => &["range", "cell", "sheet", "input"],
+        "selection.set" => &["sheet", "range", "cell", "active"],
+        "selection.move" => &["dr", "dc", "extend", "jump", "page"],
+        "selection.next" => &["forward", "byRow"],
+        "selection.nextCorner"
+        | "edit.selectAll"
+        | "selection.currentRegion"
+        | "selection.row"
+        | "selection.column"
+        | "edit.clearClipboard"
+        | "edit.beginEdit" => &[],
+        "edit.goTo" => &["list", "reference", "range", "record"],
+        "edit.goToSpecial" => &["kind"],
+        "edit.undo" | "edit.redo" => &["steps"],
+        "edit.copy" | "edit.cut" => &["sheet", "range", "cell", "html"],
+        "edit.paste" => &["text", "html", "at", "sheet", "range", "cell"],
+        "range.move" => &["sheet", "range", "cell", "to", "overwrite"],
+        "edit.pasteSpecial" => &["what", "operation", "skipBlanks", "transpose", "link", "sheet", "range", "cell", "at"],
+        "edit.clearAll"
+        | "edit.clearFormats"
+        | "edit.clearContents"
+        | "edit.clearComments"
+        | "edit.clearHyperlinks"
+        | "edit.fillDown"
+        | "edit.fillRight"
+        | "edit.fillUp"
+        | "edit.fillLeft"
+        | "edit.flashFill" => &["sheet", "range", "cell"],
+        "edit.autoFill" => &["sheet", "range", "cell", "source", "target", "mode"],
+        "edit.fillSeries" => &["sheet", "range", "cell", "direction", "type", "step", "stop", "dateUnit"],
+        "edit.find" => &["what", "matchCase", "wholeCell", "regex", "lookIn", "byColumns", "all", "within"],
+        "edit.replace" => &["what", "with", "matchCase", "wholeCell", "regex", "all", "within"],
+        "edit.formatPainter" => &["apply", "sticky"],
+
+        // format/*
+        "home.bold"
+        | "home.italic"
+        | "home.strikethrough"
+        | "home.superscript"
+        | "home.subscript"
+        | "home.wrapText"
+        | "home.shrinkToFit"
+        | "home.lockCell"
+        | "home.alignLeft"
+        | "home.alignCenter"
+        | "home.alignRight"
+        | "home.justify" => &["on", "sheet", "range", "cell"],
+        "home.underline" | "home.doubleUnderline" => &["style", "on", "sheet", "range", "cell"],
+        "home.fontName" | "home.cellStyle" => &["name", "sheet", "range", "cell"],
+        "home.fontSize" => &["size", "sheet", "range", "cell"],
+        "home.increaseFontSize"
+        | "home.decreaseFontSize"
+        | "home.alignTop"
+        | "home.alignMiddle"
+        | "home.alignBottom"
+        | "home.increaseIndent"
+        | "home.decreaseIndent"
+        | "home.mergeCenter"
+        | "home.mergeAcross"
+        | "home.mergeCells"
+        | "home.centerAcrossSelection"
+        | "home.unmergeCells"
+        | "home.percent"
+        | "home.comma"
+        | "home.increaseDecimal"
+        | "home.decreaseDecimal" => &["sheet", "range", "cell"],
+        "home.fontColor" | "home.fillColor" => &["color", "sheet", "range", "cell"],
+        "home.borders" => &["preset", "color", "style", "sheet", "range", "cell"],
+        "home.formatCells" => &["style", "sheet", "range", "cell"],
+        "home.orientation" => &["angle", "sheet", "range", "cell"],
+        "home.numberFormat" => &["code", "format", "sheet", "range", "cell"],
+        "home.accounting" => &["symbol", "sheet", "range", "cell"],
+        "home.rowHeight" => &["height", "points", "rows", "sheet", "range", "cell"],
+        "home.columnWidth" => &["width", "chars", "cols", "sheet", "range", "cell"],
+        "home.autofitRowHeight" | "home.hideRows" | "home.unhideRows" => &["rows", "sheet", "range", "cell"],
+        "home.autofitColumnWidth" | "home.hideColumns" | "home.unhideColumns" => &["cols", "sheet", "range", "cell"],
+        "home.defaultWidth" => &["width", "sheet", "range", "cell"],
+
+        // sheet/*
+        "home.insertRows" | "home.deleteRows" => &["rows", "range", "count", "sheet", "cell"],
+        "home.insertColumns" | "home.deleteColumns" => &["cols", "range", "count", "sheet", "cell"],
+        "sheet.moveColumns" => &["cols", "range", "count", "before", "sheet", "cell"],
+        "home.insertCells" | "home.deleteCells" => &["shift", "range", "cell", "sheet"],
+        "home.insertCopiedCells" => &["sheet", "range", "cell", "at", "shift"],
+        "home.insertSheet" => &["name", "before"],
+        "home.deleteSheet" | "sheet.hide" | "sheet.unhide" | "sheet.activate" => &["sheet", "range", "cell"],
+        "sheet.rename" => &["sheet", "range", "cell", "name"],
+        "sheet.move" => &["sheet", "range", "cell", "copy", "to"],
+        "sheet.tabColor" => &["sheet", "range", "cell", "color"],
+        "sheet.next" | "sheet.previous" => &[],
+
+        // insert/*
+        "insert.table" | "home.formatAsTable" => &["range", "cell", "sheet", "header", "name", "style", "table"],
+        "table.totalRow"
+        | "table.bandedRows"
+        | "table.bandedColumns"
+        | "table.headerRow"
+        | "table.firstColumn"
+        | "table.lastColumn" => &["table", "on"],
+        "table.style" => &["table", "style"],
+        "table.rename" => &["table", "name"],
+        "table.convertToRange" => &["table"],
+        "table.totalFunction" => &["table", "column", "function"],
+        "insert.chart" | "insert.recommendedCharts" => {
+            &["range", "cell", "sheet", "type", "subtype", "at", "title", "width", "height", "mode", "anchorMode"]
+        }
+        "insert.chartRecommendations" => &["range", "cell", "sheet"],
+        "chart.set" | "chart.changeType" => &[
+            "chart",
+            "at",
+            "quartiles",
+            "type",
+            "subtype",
+            "dataTable",
+            "dataTableKeys",
+            "dataTableHorizontalBorder",
+            "dataTableVerticalBorder",
+            "dataTableOutline",
+            "title",
+            "legend",
+            "dataLabels",
+            "gridlines",
+            "style",
+            "holeSize",
+            "firstSliceAngle",
+            "xTitle",
+            "yTitle",
+            "width",
+            "height",
+            "dx",
+            "dy",
+        ],
+        "chart.switchRowColumn" | "chart.delete" => &["chart"],
+        "insert.sparkline" => &["range", "location", "type", "markers"],
+        "insert.picture" => &["placement", "base64", "path", "at", "alt", "mime", "width", "height", "mode", "anchorMode"],
+        "insert.shape" | "insert.textBox" => &["kind", "at", "fill", "line", "width", "height", "mode", "anchorMode", "text"],
+        "shape.setText" => &["id", "text"],
+        "object.delete" => &["id", "kind"],
+        "object.move" => &["id", "kind", "at", "rotation", "dx", "dy", "width", "height"],
+        "object.setAnchorMode" => &["id", "kind", "mode", "anchorMode"],
+        "insert.link" => &["sheet", "range", "cell", "remove", "target", "text", "tooltip"],
+        "link.open" => &["url", "target", "sheet", "range", "cell"],
+        "review.newNote" | "review.newComment" | "review.replyComment" => &["sheet", "range", "cell", "text", "author"],
+        "review.resolveComment" => &["sheet", "range", "cell", "resolved"],
+        "review.deleteComment" | "review.showNote" => &["sheet", "range", "cell"],
+        "insert.symbol" => &["char"],
+        "home.conditionalFormat" => &["range", "cell", "sheet", "rule"],
+        "home.clearRules" => &["sheet", "range", "cell"],
+        "home.manageRules" => &["sheet", "range", "cell", "delete", "moveUp", "moveDown", "edit", "rule"],
+        "insert.icons" => &["name", "size", "at", "color", "mode", "anchorMode"],
+
+        // controls.rs
+        "insert.button" => &["at", "cell", "dx", "dy", "width", "height", "mode", "anchorMode", "macro", "input", "output", "command", "params", "text"],
+        "insert.slider" | "insert.spinButton" => {
+            &["horizontal", "at", "cell", "dx", "dy", "width", "height", "mode", "anchorMode", "min", "max", "step", "page", "link", "value"]
+        }
+        "control.format" => &["id", "text", "name", "print", "locked", "horizontal", "min", "max", "step", "page", "value", "link"],
+        "control.assign" => &["id", "macro", "input", "output", "command", "params", "clear"],
+        "control.setValue" => &["id", "value"],
+        "control.press" => &["id", "approve", "onConflict", "overwrite", "timeLimit"],
+        "control.list" => &[],
+
+        // equation.rs
+        "insert.equation" => &["latex", "size", "color", "cell", "at"],
+        "equation.edit" => &["id", "latex"],
+
+        // data/*
+        "data.sortAscending" | "data.sortDescending" => &["sheet", "range", "cell", "column"],
+        "data.sort" => &["sheet", "range", "cell", "header", "orientation", "matchCase", "keys"],
+        "data.filter" => &["sheet", "range", "cell"],
+        "data.filterBy" => &["column", "clear", "values", "identities", "blanks", "custom", "top", "aboveAverage"],
+        "data.clearFilter" | "data.reapply" | "data.circleInvalid" => &[],
+        "data.removeDuplicates" => &["sheet", "range", "cell", "header", "columns"],
+        "data.textToColumns" => &["range", "cell", "sheet", "delimiters", "other", "fixedWidths", "treatConsecutive", "textQualifier", "destination"],
+        "data.validation" => &[
+            "range",
+            "cell",
+            "sheet",
+            "clear",
+            "type",
+            "operator",
+            "errorStyle",
+            "formula1",
+            "formula2",
+            "ignoreBlank",
+            "dropdown",
+            "inputTitle",
+            "inputMessage",
+            "errorTitle",
+            "errorMessage",
+        ],
+        "data.validate" => &["cell", "input"],
+        "data.validationList" => &["cell", "search"],
+        "data.group" | "data.ungroup" => &["sheet", "range", "cell", "rows", "cols", "by"],
+        "data.hideDetail" | "data.showDetail" => &["rows", "cols", "by", "level"],
+        "data.showLevels" => &["rows", "cols"],
+        "data.outlineSettings" => &["sheet", "range", "cell", "summaryBelow", "summaryRight"],
+        "data.subtotal" => &["sheet", "range", "cell", "header", "groupBy", "function", "columns"],
+        "data.flashFill" => &["range", "cell", "sheet"],
+
+        // formulas.rs
+        "formulas.autoSum" => &["function", "range", "cell", "enter"],
+        "formulas.insertFunction" => &["name"],
+        "formulas.functions" => &["category", "search"],
+        "formulas.defineName" => &["name", "oldName", "force", "scope", "refersTo", "comment", "oldScope"],
+        "formulas.deleteName" => &["name", "force", "scope"],
+        "formulas.nameManager" | "formulas.removeArrows" | "formulas.errorChecking" | "formulas.calculateNow" | "formulas.calculateSheet" => &[],
+        "formulas.createFromSelection" => &["range", "cell", "top", "left", "bottom", "right", "replace", "force"],
+        "formulas.pasteName" => &["list", "name", "at"],
+        "formulas.tracePrecedents" | "formulas.traceDependents" | "formulas.traceError" => &["cell"],
+        "formulas.selectPrecedents" | "formulas.selectDependents" => &["cell", "all"],
+        "formulas.showFormulas" => &["on"],
+        "formulas.convertToNumber" => &["sheet", "range", "cell"],
+        "formulas.evaluateFormula" | "formulas.evaluate" => &["formula", "cell"],
+
+        // review.rs
+        "review.protectSheet" => &[
+            "sheet",
+            "range",
+            "cell",
+            "selectLockedCells",
+            "selectUnlockedCells",
+            "formatCells",
+            "formatColumns",
+            "formatRows",
+            "insertColumns",
+            "insertRows",
+            "deleteColumns",
+            "deleteRows",
+            "sort",
+            "autofilter",
+            "password",
+        ],
+        "review.unprotectSheet" => &["sheet", "range", "cell", "password"],
+        "review.protectWorkbook" => &["on", "password"],
+        "review.workbookStatistics"
+        | "review.checkAccessibility"
+        | "review.previousComment"
+        | "review.nextComment"
+        | "review.convertToComments" => &[],
+        "review.allowEditRanges" => &["sheet", "range", "cell", "action", "title", "password", "newTitle"],
+        "review.showComments" | "review.showAllNotes" => &["on"],
+
+        // view.rs
+        "view.freezePanes" | "view.freezeTopRow" | "view.freezeFirstColumn" | "view.unfreezePanes" => &["sheet", "range", "cell"],
+        "view.gridlines"
+        | "view.headings"
+        | "view.showZeros"
+        | "view.showOutlineSymbols"
+        | "view.showObjects"
+        | "view.showSheetTabs"
+        | "view.showHorizontalScrollBar"
+        | "view.showVerticalScrollBar"
+        | "view.rightToLeft"
+        | "view.formulaBar"
+        | "pageLayout.printGridlines"
+        | "pageLayout.printHeadings" => &["on"],
+        "view.statusBar" => &["average", "count", "numericalCount", "minimum", "maximum", "sum"],
+        "view.zoom" => &["percent"],
+        "view.zoom100" => &[],
+        "view.zoomToSelection" => &["viewWidth", "viewHeight"],
+        "pageLayout.orientation" => &["orientation"],
+        "pageLayout.size" => &["paper"],
+        "pageLayout.margins" => &["preset", "left", "right", "top", "bottom", "header", "footer"],
+        "pageLayout.printArea" => &["clear", "range", "cell"],
+        "pageLayout.printTitles" => &["rows", "cols"],
+        "pageLayout.scaleToFit" => &["scale", "width", "height"],
+        "pageLayout.breaks" => &["cell", "insert", "remove", "reset"],
+        "pageLayout.headerFooter" => &[
+            "sheet",
+            "range",
+            "cell",
+            "part",
+            "section",
+            "page",
+            "text",
+            "header",
+            "footer",
+            "firstHeader",
+            "firstFooter",
+            "evenHeader",
+            "evenFooter",
+            "differentFirst",
+            "differentOddEven",
+            "scaleWithDoc",
+            "alignWithMargins",
+        ],
+        "pageLayout.theme" => &["name", "colors", "majorFont", "minorFont"],
+
+        // inspect.rs
+        "document.inspect" | "selection.stats" | "history.list" => &[],
+        "sheet.read" => &["range", "cell", "sheet", "formulas", "formatted"],
+        "cell.get" => &["cell", "sheet", "range"],
+        "app.commands" => &["search"],
+
+        // extra/*
+        "chart.addElement" => &[
+            "chart",
+            "element",
+            "on",
+            "position",
+            "dataTable",
+            "dataTableKeys",
+            "dataTableHorizontalBorder",
+            "dataTableVerticalBorder",
+            "dataTableOutline",
+            "series",
+            "forward",
+            "backward",
+            "displayEquation",
+            "displayRSquared",
+            "type",
+            "order",
+            "period",
+        ],
+        "chart.quickLayout" => &["chart", "layout"],
+        "chart.changeColors" => &["chart", "colors", "palette"],
+        "chart.selectData" => &["chart", "range", "byRows", "categories", "removeSeries"],
+        "chart.setValuesRange" => &["chart", "range"],
+        "chart.move" => &["chart", "sheet", "at"],
+        "chart.formatSelection" => &["chart", "series", "color"],
+        "chart.shapeFill" => &["kind", "color", "id", "chart", "series"],
+        "chart.shapeOutline" => &["color", "id"],
+        "arrange.bringForward" | "arrange.sendBackward" => &["id", "kind", "toFront", "toBack"],
+        "arrange.selectionPane"
+        | "view.split"
+        | "view.newWindow"
+        | "view.macros"
+        | "data.queriesConnections"
+        | "automate.allScripts"
+        | "automate.stopAction"
+        | "home.addIns"
+        | "formulas.recentlyUsed"
+        | "formulas.financial"
+        | "formulas.logical"
+        | "formulas.text"
+        | "formulas.dateTime"
+        | "formulas.lookupReference"
+        | "formulas.mathTrig" => &[],
+        "arrange.align" | "arrange.group" => &["kind", "ids", "align"],
+        "arrange.rotate" => &["flip", "id"],
+        "view.normal" | "view.pageLayout" | "view.pageBreakPreview" => &["sheet", "range", "cell"],
+        "view.customViews" => &["save", "show", "delete"],
+        "view.arrangeAll" => &["arrange", "activeWorkbook"],
+        "view.hideWindow" | "view.switchWindows" => &["window", "doc"],
+        "view.unhideWindow" => &["window", "doc", "index"],
+        "view.ruler" => &["on"],
+        "table.resize" => &["range", "table"],
+        "table.removeDuplicates" => &["table", "sheet", "range", "cell", "header", "columns"],
+        "data.fromTextCsv" | "data.getData" => &["text", "path", "delimiter", "sheet"],
+        "data.fromTableRange" => &["range", "cell"],
+        "automate.recordActions" => &["stop", "name"],
+        "automate.newScript" => &["name", "commands"],
+        "automate.runScript" => &["name", "trusted"],
+        "automate.trustScripts" => &["trusted"],
+        "automate.deleteScript" => &["name"],
+        "insert.checkbox" | "cell.toggleCheckbox" => &["sheet", "range", "cell"],
+        "pageLayout.themeColors" => &["name", "colors", "majorFont", "minorFont"],
+        "pageLayout.themeFonts" => &["major", "minor"],
+        "pageLayout.themeEffects" => &["name"],
+        "pageLayout.background" => &["clear", "placement", "base64", "path", "at", "alt", "mime", "width", "height", "mode", "anchorMode"],
+        "home.drawBorder" => &["edge", "preset", "color", "style", "sheet", "range", "cell"],
+        "home.newCellStyle" => &["name", "fromCell"],
+        "formulas.moreFunctions" => &["category"],
+        "formulas.useInFormula" => &["name"],
+        "formulas.watchWindow" => &["add", "remove"],
+
+        // macros/*
+        "macro.list" => &[],
+        "macro.get" | "macro.delete" => &["name"],
+        "macro.rename" => &["name", "to"],
+        "macro.save" => &["macro", "replace", "v", "name", "description", "shortcut", "inputs", "steps", "output", "permissions"],
+        "macro.run" => &["name", "inputs", "output", "approve", "onConflict", "overwrite", "timeLimit"],
+        "macro.check" => &["name", "inputs", "output", "onConflict", "overwrite", "timeLimit"],
+        "macro.record" => &["stop", "cancel", "relative", "name", "shortcut", "description"],
+        "macro.debug" => &["action", "breakpointsOnly", "keep", "step", "breakpoints", "name", "inputs", "output", "approve", "onConflict", "overwrite", "timeLimit"],
+
+        // draw.rs
+        "draw.pen" => &["on", "color", "width"],
+        "draw.eraser" => &["on"],
+        "draw.lasso" => &[],
+        "draw.stroke" => &["points", "color", "width"],
+        "draw.inkToShape" => &["id"],
+
+        // wordart.rs
+        "insert.wordArt" => &[
+            "style",
+            "text",
+            "at",
+            "mode",
+            "anchorMode",
+            "fill",
+            "outline",
+            "outlineWidth",
+            "shadow",
+            "bold",
+            "italic",
+            "fontSize",
+            "width",
+            "height",
+        ],
+        "wordArt.set" => &["id", "style", "text", "fill", "outline", "outlineWidth", "shadow", "bold", "italic", "fontSize"],
+
+        // spelling.rs
+        "review.spelling" => &["sheet", "range", "cell"],
+        "review.addToDictionary" | "review.thesaurus" => &["word"],
+        "review.changeSpelling" => &["word", "to", "all", "cell"],
+
+        // solver.rs
+        "data.solver" => &[
+            "saved",
+            "objective",
+            "setObjective",
+            "set",
+            "goal",
+            "to",
+            "value",
+            "variables",
+            "changing",
+            "byChanging",
+            "constraints",
+            "nonNegative",
+            "method",
+            "maxEvaluations",
+            "integerOptimality",
+            "populationSize",
+            "mutationRate",
+            "randomSeed",
+            "convergence",
+            "generationsWithoutImprovement",
+            "requireBounds",
+            "keep",
+            "saveModel",
+            "reports",
+        ],
+        "data.solverReport" => &[
+            "reports",
+            "model",
+            "values",
+            "original",
+            "message",
+            "skipNotOptimal",
+            "objective",
+            "setObjective",
+            "set",
+            "goal",
+            "to",
+            "value",
+            "variables",
+            "changing",
+            "byChanging",
+            "constraints",
+            "nonNegative",
+            "method",
+            "maxEvaluations",
+            "integerOptimality",
+            "populationSize",
+            "mutationRate",
+            "randomSeed",
+            "convergence",
+            "generationsWithoutImprovement",
+            "requireBounds",
+        ],
+        "data.solverSaveModel" => &["model", "to", "overwrite"],
+        "data.solverLoadModel" => &["from"],
+        "data.solverReset" => &[],
+
+        // pivot/*
+        "insert.pivotTable" => &["source", "range", "name", "destination", "location", "replace", "rows", "columns", "values", "filters"],
+        "insert.recommendedPivotTables" => {
+            &["source", "range", "apply", "destination", "location", "name", "replace", "rows", "columns", "values", "filters"]
+        }
+        "table.summarizePivot" => {
+            &["table", "source", "range", "name", "destination", "location", "replace", "rows", "columns", "values", "filters"]
+        }
+        "pivot.calculatedField" => &["pivot", "replace", "name", "delete", "formula", "values"],
+        "insert.pivotChart" => &["pivot", "type", "subtype", "at", "title", "width", "height", "mode", "anchorMode"],
+        "pivot.fields" | "pivot.fieldList" | "pivot.delete" => &["pivot"],
+        "pivot.list" => &[],
+        "pivot.addField" => &["pivot", "replace", "field", "area", "func", "name", "position"],
+        "pivot.removeField" => &["pivot", "replace", "field", "area"],
+        "pivot.moveField" => &["pivot", "replace", "field", "from", "to", "position"],
+        "pivot.valueSettings" => &["pivot", "replace", "field", "index", "func", "showAs", "name", "numberFormat"],
+        "pivot.filter" => &["pivot", "replace", "field", "selected"],
+        "pivot.sort" => &["pivot", "replace", "field", "order", "by"],
+        "pivot.group" => &["pivot", "replace", "field", "by"],
+        "pivot.collapse" => &["pivot", "replace", "field", "collapse", "items"],
+        "pivot.layout" | "pivot.reportLayout" | "pivot.style" => {
+            &["pivot", "replace", "layout", "subtotals", "style", "grandTotalsRows", "grandTotalsCols", "showHeaders"]
+        }
+        "pivot.grandTotals" => {
+            &["pivot", "replace", "mode", "rows", "cols", "layout", "subtotals", "style", "grandTotalsRows", "grandTotalsCols", "showHeaders"]
+        }
+        "pivot.subtotals" => {
+            &["pivot", "replace", "mode", "subtotals", "layout", "style", "grandTotalsRows", "grandTotalsCols", "showHeaders"]
+        }
+        "pivot.refresh" => &["pivot", "replace"],
+        "data.refreshAll" => &["replace"],
+        "pivot.changeSource" => &["pivot", "replace", "source", "range"],
+        "pivot.showDetails" => &["cell"],
+        "pivot.options" => &["pivot", "enableShowDetails", "autoRefresh", "replace"],
+
+        // python.rs
+        "python.set" => &["cell", "sheet", "range", "code", "output"],
+        "python.output" => &["cell", "sheet", "range", "mode"],
+
+        // slicer.rs
+        "insert.slicer" | "table.insertSlicer" => &["table", "sheet", "range", "cell", "column", "at", "columns", "width", "height"],
+        "slicer.toggle" => &["slicer", "value", "multi"],
+        "slicer.selectAll" | "slicer.clear" | "slicer.delete" => &["slicer"],
+
+        // whatif/*
+        "data.goalSeek" => &["set", "changing", "to"],
+        "data.scenarioManager" => &["sheet"],
+        "data.scenarioAdd" => &["name", "changing", "values", "comment", "replace"],
+        "data.scenarioShow" | "data.scenarioDelete" => &["name"],
+        "data.scenarioSummary" => &["resultCells"],
+        "data.dataTable" => &["range", "rowInput", "columnInput"],
+        "data.advancedFilter" => &["range", "criteria", "unique", "copyTo"],
+        "data.consolidate" => &["function", "topRow", "leftColumn", "sources", "destination"],
+
+        // forecast.rs
+        "data.forecastSheet" => &[
+            "seasonality",
+            "fillMissing",
+            "aggregate",
+            "confidenceInterval",
+            "confidence",
+            "chart",
+            "statistics",
+            "timeline",
+            "values",
+            "range",
+            "end",
+            "forecastStart",
+            "periods",
+        ],
+
+        // analysis.rs
+        "data.analysisToolPak" => &[
+            "tool",
+            "outputTo",
+            "output",
+            "outputRange",
+            "newSheet",
+            "overwrite",
+            "range",
+            "input",
+            "labels",
+            "groupedBy",
+            "summary",
+            "confidence",
+            "kthLargest",
+            "kthSmallest",
+            "bins",
+            "binRange",
+            "cumulative",
+            "pareto",
+            "inputY",
+            "y",
+            "inputX",
+            "x",
+            "constantZero",
+            "residuals",
+            "standardizedResiduals",
+            "normalProbability",
+            "interval",
+            "standardErrors",
+            "damping",
+            "alpha",
+            "range1",
+            "range2",
+            "hypothesizedDifference",
+            "difference",
+            "rowsPerSample",
+            "variance1",
+            "variance2",
+            "inverse",
+            "seed",
+            "variables",
+            "distribution",
+            "from",
+            "to",
+            "step",
+            "repeatEach",
+            "repeatSequence",
+            "count",
+            "mean",
+            "standardDeviation",
+            "p",
+            "trials",
+            "lambda",
+            "valueRange",
+            "values",
+            "method",
+            "samples",
+            "period",
+        ],
+
+        // print/*
+        "file.exportPdf" | "file.print" => &["path", "sheets", "range", "fitToPage"],
+        "file.printPreview" => &["sheets", "range", "fitToPage", "page"],
+        "pageLayout.pageSetup" => &[
+            "sheet",
+            "range",
+            "cell",
+            "orientation",
+            "pageOrder",
+            "paper",
+            "margins",
+            "left",
+            "right",
+            "top",
+            "bottom",
+            "header",
+            "footer",
+            "titleRows",
+            "titleCols",
+            "printArea",
+            "rowBreaks",
+            "colBreaks",
+            "scale",
+            "fitWidth",
+            "fitHeight",
+            "fitToPage",
+            "centerH",
+            "centerV",
+            "gridlines",
+            "headings",
+        ],
+
+        // quick_analysis.rs
+        "analysis.addTotal" => &["function", "direction", "overwrite", "range", "cell", "sheet"],
+        "analysis.addSparklines" => &["direction", "type", "markers", "overwrite", "range", "cell", "sheet"],
+
+        _ => return None,
+    })
+}
+
+pub(crate) fn validate_params(id: &str, params: &Json) -> Result<()> {
+    let Some(allowed) = allowed_params(id) else {
+        return Ok(());
+    };
+    let Some(obj) = params.as_object() else {
+        return Err(bad(id, "parameters must be a JSON object"));
+    };
+    for key in obj.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(bad(id, format!("unknown parameter `{key}`")));
+        }
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------- param helpers
 
 pub(crate) fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
@@ -955,5 +1635,41 @@ mod merge_sweep_tests {
         assert_eq!(sweep.left(), 0);
         let mut sweep = MergeSweep::new(20);
         assert!(sweep.at(&sheet, 0).is_some() && sweep.at(&sheet, 1).is_some());
+    }
+}
+
+#[cfg(test)]
+mod param_validation_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn every_command_has_allowed_params() {
+        for spec in command_specs() {
+            assert!(allowed_params(spec.id).is_some(), "missing allowed_params entry for command `{}`", spec.id);
+        }
+    }
+
+    #[test]
+    fn unknown_command_parameters_are_rejected() {
+        let mut s = Session::new();
+        s.new_workbook();
+
+        let err = s.execute("cell.set", json!({"cel": "D1", "input": "5"})).unwrap_err();
+        assert!(matches!(err, EngineError::BadParams { ref cmd, .. } if cmd == "cell.set"), "unexpected error: {err:?}");
+
+        // The rejected command must not mutate A1 or dirty the workbook.
+        let d = s.doc().unwrap();
+        assert!(d.wb.sheet(0).unwrap().cell(CellRef::new(0, 0)).is_none());
+        assert!(!d.dirty);
+
+        // Valid parameters and empty objects still succeed.
+        s.execute("cell.set", json!({"cell": "D1", "input": "5"})).unwrap();
+        s.execute("edit.undo", json!({})).unwrap();
+
+        // Non-object parameters are rejected too.
+        let err = s.execute("cell.set", json!([1])).unwrap_err();
+        assert!(matches!(err, EngineError::BadParams { ref cmd, .. } if cmd == "cell.set"), "unexpected error: {err:?}");
     }
 }

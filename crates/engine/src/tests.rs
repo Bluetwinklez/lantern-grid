@@ -3243,6 +3243,22 @@ fn saving_an_opened_semicolon_csv_keeps_semicolons() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn export_csv_recognizes_an_uppercase_suffix() {
+    let nonce = unique_nonce();
+    let dir = std::env::temp_dir().join(format!("lantern-grid-export-suffix-{}-{nonce}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("DATA.CSV");
+    let mut s = s();
+    s.execute("cell.set", json!({"cell": "A1", "input": "42"})).unwrap();
+    let result = s.execute("file.exportCsv", json!({"path": path})).unwrap();
+    assert_eq!(result["path"], json!(path));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "42\r\n");
+    assert!(!dir.join("DATA.CSV.csv").exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// `file.exportCsv` writes displayed text by default (Excel's Save As CSV); `values: true` writes the
 /// raw values for automation: full precision, ISO dates and times.
 #[test]
@@ -3459,6 +3475,76 @@ fn an_xlsx_opened_under_an_unknown_extension_saves_back_as_xlsx() {
     s.execute("cell.set", json!({"cell": "A1", "input": "c"})).unwrap();
     assert!(s.execute("file.save", json!({})).is_err());
     assert_eq!(std::fs::read_to_string(&notes).unwrap(), "a,b\r\n");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn an_xlsx_named_csv_is_not_overwritten_as_csv() {
+    use crate::cmd::file::{SAVE_FORMAT_MISMATCH, SaveJob};
+    use crate::io::FileKind;
+
+    let dir = std::env::temp_dir().join(format!("lantern-grid-misnamed-{}-{}", std::process::id(), unique_nonce()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("report.csv");
+    let mut session = s();
+    session.execute("cell.set", json!({"cell": "A1", "input": "7"})).unwrap();
+    let bytes = crate::io::save_bytes(&session.doc().unwrap().wb, "report.xlsx").unwrap();
+    std::fs::write(&path, &bytes).unwrap();
+
+    let mut session = s();
+    session.execute("file.open", json!({"path": path})).unwrap();
+    assert_eq!(session.doc().unwrap().content_kind, Some(FileKind::Xlsx));
+    assert_eq!(v(&session, "A1"), Value::Number(7.0));
+    session.execute("cell.set", json!({"cell": "A1", "input": "8"})).unwrap();
+
+    let err = session.execute("file.save", json!({})).unwrap_err().to_string();
+    assert!(err.contains(SAVE_FORMAT_MISMATCH), "{err}");
+    let dotted = dir.join(".").join("report.csv");
+    let err = session.execute("file.saveAs", json!({"path": dotted, "keepFormat": true})).unwrap_err().to_string();
+    assert!(err.contains(SAVE_FORMAT_MISMATCH), "{err}");
+    let job = SaveJob::new(session.doc().unwrap(), path.to_string_lossy().into_owned()).unwrap();
+    assert!(job.check_format(true).is_err());
+    assert!(job.write().is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert!(session.doc().unwrap().is_dirty());
+
+    let copy = path.with_extension("lgrid");
+    session.execute("file.saveAs", json!({"path": copy})).unwrap();
+    assert_eq!(session.doc().unwrap().content_kind, Some(FileKind::Json));
+    session.execute("cell.set", json!({"cell": "A1", "input": "9"})).unwrap();
+    session.execute("file.save", json!({})).unwrap();
+    assert!(!session.doc().unwrap().is_dirty());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn an_extensionless_native_file_opens_as_a_workbook() {
+    let dir = std::env::temp_dir().join(format!("lantern-grid-extensionless-{}-{}", std::process::id(), unique_nonce()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("attachment");
+    let mut session = s();
+    session.execute("cell.set", json!({"cell": "A1", "input": "=2+3"})).unwrap();
+    session.execute("home.insertSheet", json!({})).unwrap();
+    let bytes = crate::io::save_bytes(&session.doc().unwrap().wb, "attachment.lgrid").unwrap();
+    std::fs::write(&path, bytes).unwrap();
+
+    let mut session = s();
+    session.execute("file.open", json!({"path": path})).unwrap();
+    let doc = session.doc().unwrap();
+    assert_eq!(doc.content_kind, Some(crate::io::FileKind::Json));
+    assert_eq!(doc.wb.sheets.len(), 2);
+    let at = CellRef::parse("A1").unwrap();
+    assert_eq!(doc.wb.sheet(0).unwrap().value(at), Value::Number(5.0));
+    assert!(doc.wb.sheet(0).unwrap().cell(at).unwrap().formula.is_some());
+
+    session.execute("file.save", json!({})).unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    let (wb, _) = crate::io::open_bytes("attachment", &saved).unwrap();
+    assert_eq!(wb.sheets.len(), 2);
+    assert!(wb.sheet(0).unwrap().cell(at).unwrap().formula.is_some());
     std::fs::remove_dir_all(dir).unwrap();
 }
 

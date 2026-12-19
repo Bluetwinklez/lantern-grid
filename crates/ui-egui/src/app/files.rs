@@ -153,7 +153,14 @@ impl SheetApp {
                         self.after_engine();
                     }
                 }
-                Ok(Err(e)) if !pending.autosave => self.alert(e.to_string()),
+                Ok(Err(e)) if !pending.autosave => {
+                    let error = e.to_string();
+                    if file::is_changed_save(&error) {
+                        self.ask_changed_save(pending.doc, &pending.params);
+                    } else {
+                        self.alert(error);
+                    }
+                }
                 Err(e) if !pending.autosave => self.alert(e.into()),
                 Ok(Err(e)) => self.autosave_failed(pending.doc, e.to_string()),
                 Err(e) => self.autosave_failed(pending.doc, e.to_string()),
@@ -224,9 +231,10 @@ impl SheetApp {
         self.store_view_state();
         let doc = self.session.doc().map_err(|e| e.to_string())?;
         let uid = doc.uid;
-        let job = SaveJob::new(doc, path).map_err(|e| e.to_string())?;
+        let job = SaveJob::for_params(doc, path, params).map_err(|e| e.to_string())?;
         // A format that would lose content asks first ([`SheetApp::ask_lossy_save`]).
         job.check_format(params.get("keepFormat").and_then(Json::as_bool) == Some(true)).map_err(|e| e.to_string())?;
+        job.check_disk().map_err(|e| e.to_string())?;
         let job = Background::start("workbook-save", move || job.write().map(WriteResult::Save)).map_err(|e| e.to_string())?;
         self.file_jobs.write = Some(PendingWrite { id, params: params.clone(), autosave, doc: uid, job });
         self.wake_background_logic = true;
@@ -378,21 +386,49 @@ impl SheetApp {
 
     /// A save refused because its format (CSV, text, a web page) would lose the workbook's other
     /// sheets or formulas (`e`): asks "Keep This Format" (the same save with `keepFormat: true`)
-    /// or "Save as Workbook" (Save As, suggesting .xlsx). `params` are the refused save's.
+    /// or "Save as Workbook". `params` are the refused save's.
     pub(crate) fn ask_lossy_save(&mut self, params: &Json, e: &str) {
         let active = self.session.active().map(|d| (d.uid, d.path.clone()));
         let Some((doc, own_path)) = active else { return self.alert(e.to_string()) };
         let Some(path) = params.get("path").and_then(Json::as_str).map(str::to_string).or(own_path) else {
             return self.alert(e.to_string());
         };
-        let text = lantern_grid_engine::cmd::file::lossy_save_text(e).unwrap_or_else(|| clean_error(e));
+        self.ask_save_format(doc, json!({"path": path, "keepFormat": true}), self.save_loss_text(e));
+    }
+
+    /// Ask before replacing a workbook whose on-disk copy was changed by another writer.
+    pub(crate) fn ask_changed_save(&mut self, doc: u64, params: &Json) {
+        let Some(workbook) = self.session.documents().iter().find(|d| d.uid == doc) else { return };
+        let Some(path) = params.get("path").and_then(Json::as_str).or(workbook.path.as_deref()) else { return };
+        let lang = self.ui.language;
         self.macros.question = Some(crate::macro_ui::Question {
             doc,
-            title: "Keep This Format?".into(),
-            text: format!("{text} Keep this format, or save as a workbook to keep everything?"),
+            title: lang.tr("Save").into(),
+            text: lang.tr(lantern_grid_engine::cmd::file::SAVE_FILE_CHANGED).into(),
+            command: "file.save".into(),
+            params: json!({"path": path, "keepFormat": params.get("keepFormat").and_then(Json::as_bool).unwrap_or(false)}),
+            choices: vec![(lang.tr("Overwrite").into(), json!({"overwrite": true}))],
+        });
+    }
+
+    pub(super) fn save_loss_text(&self, e: &str) -> String {
+        use lantern_grid_engine::cmd::file::{VBA_SAVE_LOSS, lossy_save_text};
+
+        lossy_save_text(e)
+            .unwrap_or_else(|| clean_error(e))
+            .replace(VBA_SAVE_LOSS, self.ui.language.tr(VBA_SAVE_LOSS))
+    }
+
+    pub(super) fn ask_save_format(&mut self, doc: u64, keep: Json, text: String) {
+        let lang = self.ui.language;
+        let format = if self.session.active().is_some_and(|d| d.wb.vba_project.is_some()) { "xlsm" } else { "xlsx" };
+        self.macros.question = Some(crate::macro_ui::Question {
+            doc,
+            title: lang.tr("Keep This Format?").into(),
+            text: format!("{text} {}", lang.tr("Keep this format, or save as a workbook to keep everything?")),
             command: "file.saveAs".into(),
             params: json!({}),
-            choices: vec![("Keep This Format".into(), json!({"path": path, "keepFormat": true})), ("Save as Workbook".into(), json!({"format": "xlsx"}))],
+            choices: vec![(lang.tr("Keep This Format").into(), keep), (lang.tr("Save as Workbook").into(), json!({"format": format}))],
         });
     }
 
@@ -429,7 +465,11 @@ impl SheetApp {
     /// AutoSave could not save workbook `uid`: the switch shows it failing and, the first time,
     /// an info bar says why (it keeps trying, so later failures don't stack messages).
     fn autosave_failed(&mut self, uid: u64, why: String) {
-        let why = clean_error(&why);
+        let why = if lantern_grid_engine::cmd::file::is_changed_save(&why) {
+            self.ui.language.tr(lantern_grid_engine::cmd::file::SAVE_FILE_CHANGED).to_string()
+        } else {
+            self.ui.language.tr(&clean_error(&why)).to_string()
+        };
         let first = self.grid.autosave_failed.as_ref().is_none_or(|(u, _)| *u != uid);
         if first {
             let text = self.ui.language.tr_fill(AUTOSAVE_FAILED, &[("error", why.as_str())]);
