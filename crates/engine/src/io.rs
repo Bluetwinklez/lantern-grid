@@ -148,6 +148,13 @@ fn fit_imported_rows(wb: &mut Workbook) {
     }
 }
 
+/// What to tell the user when a file read as a native workbook (`.lgrid`, `.json`) doesn't parse:
+/// a plain sentence first, with the parser's detail (minus its own format prefix) after it.
+fn damaged_native_message(name: &str, detail: &str) -> String {
+    let detail = detail.strip_prefix("not a Lantern Grid JSON workbook: ").unwrap_or(detail);
+    format!("We can't open '{name}': the file is damaged or is not a Lantern Grid workbook ({detail}).")
+}
+
 /// What to tell the user when an encrypted workbook can't be decrypted. Never quotes the password.
 fn decrypt_message(name: &str, e: lantern_grid_xlsx::DecryptError) -> String {
     match e {
@@ -315,7 +322,7 @@ fn read_plain(name: &str, bytes: &[u8], sniffed: lantern_grid_xlsx::Format, csv_
     let native: Option<Workbook> = match sniffed {
         lantern_grid_xlsx::Format::Xlsx | lantern_grid_xlsx::Format::Ods | lantern_grid_xlsx::Format::Xlsb => None,
         _ if kind == Some(FileKind::Json) => {
-            Some(lantern_lantern_grid_format::read(json_bytes).map_err(|e| EngineError::Other(e.to_string()))?)
+            Some(lantern_lantern_grid_format::read(json_bytes).map_err(|e| EngineError::Other(damaged_native_message(name, &e.to_string())))?)
         }
         _ if json_bytes.trim_ascii_start().starts_with(b"{") => lantern_lantern_grid_format::read(json_bytes).ok(),
         _ => None,
@@ -361,6 +368,10 @@ fn read_plain(name: &str, bytes: &[u8], sniffed: lantern_grid_xlsx::Format, csv_
             .map_err(|e| {
                 EngineError::Other(match (&e, lantern_grid_xlsx::oversized_part(bytes)) {
                     (lantern_grid_xlsx::IoError::TooLarge(_), Some((part, size))) => part_too_large_message(name, &part, size),
+                    // A raw zip error ("Could not find EOCD") means nothing to a person: say what it means.
+                    (lantern_grid_xlsx::IoError::Zip(detail), _) => {
+                        format!("We can't open '{name}': the file is damaged or is not a workbook ({detail}).")
+                    }
                     _ => format!("We can't open '{name}': {e}"),
                 })
             })?;

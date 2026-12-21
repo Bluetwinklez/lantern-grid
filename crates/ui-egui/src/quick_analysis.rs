@@ -231,10 +231,13 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui, geo: &Geo, sh: &Sheet) {
             icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(16.0, 16.0)), Icon::QuickAnalysis, t.accent);
             // The launcher sits on the sheet, so its ring is the sheet's focus colour
             paint_focus_ring(ui, t.sheet_focus, r, &resp);
-            let name = lang.tr("Quick Analysis (Ctrl+Q)");
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, name));
+            // The shortcut comes from the platform lookup: Control+Q on macOS, Ctrl+Q elsewhere.
+            let mac = ui.ctx().os() == egui::os::OperatingSystem::Mac;
+            let keys = crate::widgets::tooltip_shortcut("Quick Analysis", mac).unwrap_or("Ctrl+Q");
+            let name = format!("{} ({keys})", lang.tr("Quick Analysis"));
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, name.as_str()));
             focused = resp.has_focus();
-            clicked = resp.on_hover_text(name).clicked();
+            clicked = resp.on_hover_text(name.as_str()).clicked();
         });
         keyboard_in_popup = focused;
         if clicked {

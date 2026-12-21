@@ -38,6 +38,8 @@ const TOOLTIP_SHORTCUTS: &[(&str, &str, &str)] = &[
     ("Show Formulas", "⌃`", "Ctrl+`"),
     ("Python Mode", "⌘⌥⇧P", "Ctrl+Alt+Shift+P"),
     ("Search commands", "⌘⌥P", "Ctrl+Alt+P"),
+    // Excel for Mac binds Control+Q (Command+Q quits), so the Mac text shows the Control key.
+    ("Quick Analysis", "⌃Q", "Ctrl+Q"),
 ];
 
 /// The shortcut a ribbon tooltip shows after `tip`, for this platform (`mac`).
@@ -853,6 +855,8 @@ mod tooltip_shortcut_tests {
         assert_eq!(tooltip_shortcut("Filter", true), Some("⌘⇧F"));
         assert_eq!(tooltip_shortcut("Search commands", false), Some("Ctrl+Alt+P"));
         assert_eq!(tooltip_shortcut("Search commands", true), Some("⌘⌥P"));
+        assert_eq!(tooltip_shortcut("Quick Analysis", false), Some("Ctrl+Q"));
+        assert_eq!(tooltip_shortcut("Quick Analysis", true), Some("⌃Q"));
         for (name, mac, other) in super::TOOLTIP_SHORTCUTS {
             assert!(!other.contains(['⌘', '⇧', '⌥']), "{name}: {other}");
             assert!(mac.starts_with('⌘') || mac.starts_with('⌃'), "{name}: {mac}");

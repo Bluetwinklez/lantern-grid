@@ -739,6 +739,38 @@ mod tests {
         }
     }
 
+    /// Labels and accessible names that used to fall back to English in every catalog (audit U08).
+    #[test]
+    fn leftover_labels_are_translated_in_every_catalog() {
+        for key in [
+            "Quick Analysis",
+            "By Column",
+            "By Row",
+            "Split tabs",
+            "Reading direction",
+            "Paste name",
+            "Paste List",
+            "Paste Names…",
+            "Bring Forward",
+            "Send Backward",
+            "Format Painter",
+            "Switch Windows",
+            "Insert Function…",
+            "Or select a category:",
+            "No functions match.",
+            "Click to copy",
+            "Preview",
+            "Overwrite",
+            "Discard",
+        ] {
+            assert_eq!(Language::En.tr(key), key);
+            for language in Language::ALL.into_iter().filter(|l| *l != Language::En) {
+                let shown = language.translated(key).unwrap_or_else(|| panic!("{}: no row for {key:?}", language.code()));
+                assert!(!shown.trim().is_empty() && shown != key && !shown.contains('\n'), "{}: bad translation for {key:?}", language.code());
+            }
+        }
+    }
+
     #[test]
     fn fill_puts_each_value_in_once() {
         // A value holding a placeholder (a macro named `{steps}`) is shown as it is.

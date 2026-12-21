@@ -185,3 +185,18 @@ such a row bare (`"sep=;";`) and reopens the file garbled (observed: A1 `sep=;;`
 
 From Text/CSV still guesses its own delimiter; making it detect like File › Open (and so honour
 `sep=`) is another part of #1446.
+
+## CSV: a field that starts with `=` stays text
+
+Opening a CSV, TSV or text file keeps a field such as `=A2+1` as the text it holds; it is not
+turned into a formula (`crates/xlsx/src/csv.rs`, `formula: None`). Excel evaluates such fields.
+This is deliberate: a CSV file is data from anywhere, and a field that becomes a formula on open
+is the usual route for formula injection (`=HYPERLINK(...)`, `=WEBSERVICE(...)`). A person who
+wants the formula types it into the cell again.
+
+## `CELL("filename")` holds the workbook's full path
+
+`CELL("filename")` returns the workbook's folder, file name and sheet (`<folder>[<file>]<sheet>`),
+as Excel does, and the cached value is saved with the file like any other formula result. The
+folder can name the user account (`C:\Users\<name>\…`). Before sharing a workbook whose path
+should stay private, delete those formulas. The value is empty until the workbook has a file.

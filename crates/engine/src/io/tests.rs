@@ -1140,3 +1140,14 @@ fn json_without_sheets_keeps_its_text_defaults() -> std::result::Result<(), Box<
     assert_eq!(wb.macros, saved.macros);
     Ok(())
 }
+
+/// A damaged package or native file is reported in plain words, not as a raw zip or JSON error.
+#[test]
+fn damaged_files_are_reported_in_plain_words() {
+    let msg = open_bytes("x.xlsx", b"PK\x03\x04 this is not really a zip package").unwrap_err().to_string();
+    assert!(msg.starts_with("We can't open 'x.xlsx': "), "{msg}");
+    assert!(!msg.contains("not a valid zip package"), "{msg}");
+    let msg = open_bytes("bad.lgrid", b"{bad").unwrap_err().to_string();
+    assert!(msg.starts_with("We can't open 'bad.lgrid': the file is damaged or is not a Lantern Grid workbook"), "{msg}");
+    assert!(!msg.contains("JSON workbook"), "{msg}");
+}
