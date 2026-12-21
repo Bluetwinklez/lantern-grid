@@ -1,6 +1,6 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::format::{cell_format_code, r1c1_to_a1};
-use super::{Area, Arg, Array, CellError, Ev, Evaluator, Expr, FnCtx, MAX_CELLS, Value, err};
+use super::{Area, Arg, Array, CellError, Ev, Evaluator, Expr, MAX_CELLS, Value, err};
 use lantern_grid_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
 use std::sync::Arc;
 
@@ -252,8 +252,7 @@ impl<'h> Evaluator<'h> {
                         }
                     }
                 }
-                let mut ctx = FnCtx { ev: self, criteria: None, lambda: None };
-                return match lantern_grid_functions::call(spec, &xargs, &mut ctx) {
+                return match self.call_function(spec, &xargs, None, None) {
                     Value::Number(p) if p >= 1.0 => {
                         let k = p as u32 - 1;
                         let range = if vertical {

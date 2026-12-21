@@ -2,7 +2,7 @@
 use super::array::{Acc, Agg, zip2, zip3};
 use super::format::same_kind;
 use super::special::{ev_shape, resized_sum_range, resizes_sum_range};
-use super::{Area, Arg, Array, CellError, Ev, Evaluator, Expr, FnCtx, Lambda, Pipe, Value, compare, err};
+use super::{Area, Arg, Array, CellError, Ev, Evaluator, Expr, FnCtx, Lambda, Pipe, Value, WILDCARD_STEPS_PER_UNIT, compare, err};
 use std::sync::Arc;
 
 impl<'h> Evaluator<'h> {
@@ -212,6 +212,22 @@ impl<'h> Evaluator<'h> {
         }
     }
 
+    /// Calls a library function. Matching wildcards against its texts counts against the cell's
+    /// work ([`WILDCARD_STEPS_PER_UNIT`]); past it the call is `#CALC!`, like any other work.
+    pub(super) fn call_function(
+        &mut self,
+        spec: &lantern_grid_functions::FnSpec,
+        args: &[Arg],
+        criteria: Option<Area>,
+        lambda: Option<Arc<Lambda>>,
+    ) -> Value {
+        let allowance = self.work.saturating_mul(WILDCARD_STEPS_PER_UNIT);
+        let mut ctx = FnCtx { ev: self, criteria, lambda };
+        let (value, steps) = lantern_grid_functions::with_wildcard_steps(allowance, || lantern_grid_functions::call(spec, args, &mut ctx));
+        let units = steps.map_or(u64::MAX, |n| n / WILDCARD_STEPS_PER_UNIT);
+        if self.spend(units) { value } else { Value::Error(CellError::Calc) }
+    }
+
     fn choose_call(&mut self, args: &[Expr]) -> Ev {
         if args.len() < 2 {
             return err(CellError::Value);
@@ -223,8 +239,7 @@ impl<'h> Evaluator<'h> {
             for argument in &args[1..] {
                 evaluated.push(Arg::val(self.value(argument)));
             }
-            let mut context = FnCtx { ev: self, criteria: None, lambda: None };
-            return lantern_grid_functions::call(spec, &evaluated, &mut context).pipe(Ev::V);
+            return self.call_function(spec, &evaluated, None, None).pipe(Ev::V);
         }
         let index = match index.to_number() {
             Ok(number) => number.trunc() as i64,
@@ -378,8 +393,7 @@ impl<'h> Evaluator<'h> {
             return err(CellError::Calc);
         }
         let database = criteria.is_some();
-        let mut ctx = FnCtx { ev: self, criteria, lambda };
-        let v = lantern_grid_functions::call(spec, &evaluated, &mut ctx);
+        let v = self.call_function(spec, &evaluated, criteria, lambda);
         // A computed criterion that ran out of work counted as not met: the result leaves
         // records out.
         if database && self.exhausted {

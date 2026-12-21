@@ -277,8 +277,43 @@ pub(crate) fn has_wildcards(pattern: &str) -> bool {
 pub(crate) fn wildcard_match(pattern: &str, text: &str) -> bool {
     let p = tokenize(pattern);
     let t = lower_chars(text);
-    let mut budget = MAX_STEPS;
-    match_from(&p, &t, true, &mut budget).is_some()
+    charged(t.len(), |budget| match_from(&p, &t, true, budget).is_some())
+}
+
+thread_local! {
+    /// The matcher steps the function call running on this thread may still take
+    /// ([`with_wildcard_steps`]); unlimited outside one.
+    static STEPS_LEFT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
+}
+
+/// Runs `f` (a function call) with at most `steps` wildcard matcher steps for all its texts
+/// together, and returns the steps it took, or `None` when it ran out of them: texts were then
+/// left unmatched, and the result can't be used. A call nested in `f` has its own allowance.
+pub fn with_wildcard_steps<R>(steps: u64, f: impl FnOnce() -> R) -> (R, Option<u64>) {
+    /// Puts the outer call's allowance back, also when `f` panics.
+    struct Restore(u64);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            STEPS_LEFT.set(self.0);
+        }
+    }
+    // 0 left means "ran out", so a call that matches nothing must start above it.
+    let steps = steps.max(1);
+    let _outer = Restore(STEPS_LEFT.replace(steps));
+    let result = f();
+    let left = STEPS_LEFT.get();
+    (result, (left > 0).then(|| steps.saturating_sub(left)))
+}
+
+/// Gives one match over `chars` characters its budget: [`MAX_STEPS`], or what the running
+/// function call has left. The steps taken, and one per character prepared, come off the latter.
+fn charged<R>(chars: usize, f: impl FnOnce(&mut u64) -> R) -> R {
+    let left = STEPS_LEFT.get().saturating_sub(chars as u64);
+    let budget = left.min(MAX_STEPS);
+    let mut unspent = budget;
+    let result = f(&mut unspent);
+    STEPS_LEFT.set(left - (budget - unspent));
+    result
 }
 
 /// Steps one `match_from` call may take. An honest match against Excel's 32,767-character
@@ -342,15 +377,19 @@ pub(crate) fn wildcard_find(pattern: &str, text: &str, start: usize) -> Option<u
     // The first token that consumes a character anchors the scan: a literal skips straight
     // to its occurrences, and after leading `?`s each attempt only pays for the `?` run and
     // one suffix try. Every attempt shares one budget, so the total work stays flat.
+    charged(t.len(), |budget| find_from(p, &t, start, budget))
+}
+
+/// [`wildcard_find`] for a prepared pattern (no leading star) and text.
+fn find_from(p: &[Tok], t: &[char], start: usize, budget: &mut u64) -> Option<usize> {
     let anys = p.iter().take_while(|tk| matches!(tk, Tok::Any)).count();
     let anchor = p.get(anys);
-    let mut budget = MAX_STEPS;
     let mut i = start;
     while i < t.len() {
         let hit = match (anchor, t.get(i + anys)) {
-            (Some(Tok::Char(c)), Some(rest)) => *rest == *c && match_from(p, &t[i..], false, &mut budget).is_some(),
+            (Some(Tok::Char(c)), Some(rest)) => *rest == *c && match_from(p, &t[i..], false, budget).is_some(),
             (Some(Tok::Char(_)), None) => break, // the anchor char no longer exists ahead
-            _ => match_from(p, &t[i..], false, &mut budget).is_some(),
+            _ => match_from(p, &t[i..], false, budget).is_some(),
         };
         if hit {
             return Some(i);
@@ -454,5 +493,22 @@ mod tests {
         assert!(wildcard_match("i*", "\u{130}stanbul"));
         assert!(has_wildcards("a*"));
         assert!(!has_wildcards("abc"));
+    }
+
+    #[test]
+    fn one_calls_texts_share_a_step_allowance() {
+        let text = "a".repeat(1_000);
+        let count = |n: usize| (0..n).filter(|_| wildcard_match("a*a", &text)).count();
+        let (hits, steps) = with_wildcard_steps(1_000_000, || count(10));
+        assert_eq!(hits, 10);
+        let steps = steps.expect("ten short texts fit");
+        assert!((10_000..100_000).contains(&steps), "{steps}");
+        // The allowance is for all the texts together, and running out is reported.
+        assert_eq!(with_wildcard_steps(steps / 2, || count(10)).1, None);
+        assert_eq!(with_wildcard_steps(0, || 1), (1, Some(0)), "a call that matches nothing needs none");
+        // A nested call has its own allowance, and the outer one comes back.
+        let (_, outer) = with_wildcard_steps(100, || with_wildcard_steps(1_000_000, || count(1)).1.expect("inner"));
+        assert_eq!(outer, Some(0));
+        assert_eq!(count(1), 1);
     }
 }

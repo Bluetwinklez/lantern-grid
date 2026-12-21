@@ -49,6 +49,9 @@ const LAMBDA_FUEL: u64 = MAX_CELLS;
 /// Past this the formula is `#CALC!`. It is far above what a formula that reads every cell of a
 /// full-size array a few times needs.
 const EVAL_WORK: u64 = 16 * MAX_CELLS;
+/// Characters a wildcard criterion (`"*abc*"` in COUNTIF, SEARCH, MATCH…) steps over for one unit
+/// of [`EVAL_WORK`]: a step is far cheaper than reading a cell.
+const WILDCARD_STEPS_PER_UNIT: u64 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Area {
@@ -900,6 +903,21 @@ mod fuel_tests {
         let (v, left) = eval_work(wb, 100_000, "=Step60");
         assert!(is_calc(&v), "{v:?}");
         assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn wildcard_matching_is_charged_to_the_cells_work() {
+        // `a*a*b` is tried at every one of the 2,000 characters and never matches: about four
+        // million steps.
+        let src = "=SEARCH(\"a*a*b\",REPT(\"a\",2000))";
+        let (v, left) = eval_work(Workbook::default(), EVAL_WORK, src);
+        assert_eq!(v, Value::Error(CellError::Value), "not found");
+        assert!(left < EVAL_WORK - 100_000, "{left}");
+        let (v, left) = eval_work(Workbook::default(), 50_000, src);
+        assert!(is_calc(&v), "{v:?}");
+        assert_eq!(left, 0);
+        let (v, _) = eval_work(Workbook::default(), 50_000, "=SEARCH(\"b*d\",\"abcd\")");
+        assert_eq!(v, Value::number(2.0));
     }
 
     #[test]
