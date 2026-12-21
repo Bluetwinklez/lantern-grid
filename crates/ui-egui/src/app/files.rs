@@ -71,7 +71,7 @@ impl SheetApp {
                 self.file_jobs.queued_opens.push_back(job);
                 self.wake_background_logic = true;
             }
-            Err(e) => self.alert(e.to_string()),
+            Err(e) => self.alert_open_error(Some(path), e.to_string()),
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -90,7 +90,7 @@ impl SheetApp {
                 params["modify"] = json!(true);
                 self.open_dialog("openPassword", params);
             }
-            Err(e) => self.alert(e),
+            Err(e) => self.alert_open_error(path, e),
         }
         self.after_engine();
     }

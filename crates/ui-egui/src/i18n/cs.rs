@@ -4,6 +4,12 @@
 /// Returns the Czech translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Edited" => "Upraveno",
+        "Open file error|{path}: {error}" => "Soubor „{path}“ nelze otevřít: {error}",
+        "only regular files can be opened" => "Lze otevřít pouze běžné soubory",
+        "We can't open '{path}': {error}" => "Soubor „{path}“ nelze otevřít: {error}",
+        "We can't import '{path}': {error}" => "Soubor „{path}“ nelze importovat: {error}",
+        "command `{command}` is not available right now: {reason}" => "Příkaz `{command}` nyní není dostupný: {reason}",
         "Sort Ascending" => "Seřadit vzestupně",
         "Sort Descending" => "Seřadit sestupně",
         "Select All" => "Vybrat vše",

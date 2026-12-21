@@ -2,6 +2,12 @@
 /// Returns the Polish translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Edited" => "Zmieniono",
+        "Open file error|{path}: {error}" => "Nie można otworzyć pliku „{path}”: {error}",
+        "only regular files can be opened" => "Można otwierać tylko zwykłe pliki",
+        "We can't open '{path}': {error}" => "Nie można otworzyć „{path}”: {error}",
+        "We can't import '{path}': {error}" => "Nie można zaimportować „{path}”: {error}",
+        "command `{command}` is not available right now: {reason}" => "Polecenie `{command}` jest teraz niedostępne: {reason}",
         "Sort Ascending" => "Sortuj rosnąco",
         "Sort Descending" => "Sortuj malejąco",
         "Select All" => "Zaznacz wszystko",

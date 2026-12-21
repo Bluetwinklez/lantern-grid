@@ -6,6 +6,12 @@
 /// Returns the Greek translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Edited" => "Τροποποιήθηκε",
+        "Open file error|{path}: {error}" => "Δεν είναι δυνατό το άνοιγμα του αρχείου «{path}»: {error}",
+        "only regular files can be opened" => "Μπορούν να ανοίξουν μόνο κανονικά αρχεία",
+        "We can't open '{path}': {error}" => "Δεν είναι δυνατό το άνοιγμα του «{path}»: {error}",
+        "We can't import '{path}': {error}" => "Δεν είναι δυνατή η εισαγωγή του «{path}»: {error}",
+        "command `{command}` is not available right now: {reason}" => "Η εντολή `{command}` δεν είναι διαθέσιμη αυτή τη στιγμή: {reason}",
         "Sort Ascending" => "Αύξουσα ταξινόμηση",
         "Sort Descending" => "Φθίνουσα ταξινόμηση",
         "Select All" => "Επιλογή όλων",

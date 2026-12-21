@@ -4,6 +4,12 @@
 /// Returns the Chinese translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Edited" => "已编辑",
+        "Open file error|{path}: {error}" => "无法打开文件“{path}”：{error}",
+        "only regular files can be opened" => "只能打开普通文件",
+        "We can't open '{path}': {error}" => "无法打开“{path}”：{error}",
+        "We can't import '{path}': {error}" => "无法导入“{path}”：{error}",
+        "command `{command}` is not available right now: {reason}" => "命令 `{command}` 当前不可用：{reason}",
         "Sort Ascending" => "升序排序",
         "Sort Descending" => "降序排序",
         "Select All" => "全选",

@@ -4,6 +4,12 @@
 /// Returns the Russian translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Edited" => "Изменено",
+        "Open file error|{path}: {error}" => "Не удалось открыть файл «{path}»: {error}",
+        "only regular files can be opened" => "Можно открывать только обычные файлы",
+        "We can't open '{path}': {error}" => "Не удалось открыть «{path}»: {error}",
+        "We can't import '{path}': {error}" => "Не удалось импортировать «{path}»: {error}",
+        "command `{command}` is not available right now: {reason}" => "Команда `{command}` сейчас недоступна: {reason}",
         "Sort Ascending" => "Сортировка по возрастанию",
         "Sort Descending" => "Сортировка по убыванию",
         "Select All" => "Выбрать всё",

@@ -184,6 +184,7 @@ impl SheetApp {
             Err(e) => return self.alert(e),
         }
         let save_params = matches!(id, "file.save" | "file.saveAs").then(|| params.clone());
+        let open_path = if id == "file.open" { params.get("path").and_then(Json::as_str).map(str::to_owned) } else { None };
         match self.run_file_action(id, params) {
             // A refused cell draft already shows its own message (with the rule's title).
             Err(e) if self.message.as_ref().is_some_and(|(_, m)| *m == e) => {}
@@ -196,7 +197,7 @@ impl SheetApp {
             Err(e) if save_params.is_some() && lantern_grid_engine::cmd::file::is_lossy_save(&e) => {
                 self.ask_lossy_save(save_params.as_ref().unwrap_or(&Json::Null), &e);
             }
-            Err(e) => self.alert(e),
+            Err(e) => self.alert_open_error(open_path.as_deref(), e),
             Ok(_) => {}
         }
     }
@@ -223,10 +224,33 @@ impl SheetApp {
     pub(crate) fn alert(&mut self, e: String) {
         // Shown in the window the user ends up in, also after a command that switched windows.
         self.follow_active_window();
-        if e.contains("is not available right now") {
+        if e.strip_prefix("command `")
+            .and_then(|command| command.split_once('`'))
+            .is_some_and(|(_, tail)| tail.starts_with(" is not available right now: "))
+        {
             self.toast = Some((e, now_ms()));
         } else {
-            self.message = Some(("Lantern Grid".into(), self.ui.language.tr(&clean_error(&e)).into()));
+            let detail = e
+                .strip_prefix("invalid parameters for `")
+                .and_then(|error| error.split_once("`: "))
+                .map_or(e.as_str(), |(_, detail)| detail);
+            self.message = Some(("Lantern Grid".into(), self.ui.language.tr_error(detail)));
+        }
+    }
+
+    pub(super) fn alert_open_error(&mut self, path: Option<&str>, e: String) {
+        // Disk errors prefix the path to the OS detail. Use the original path so a colon in
+        // the path or detail cannot be mistaken for the separator.
+        if let Some(path) = path
+            && let Some(error) = e.strip_prefix(path).and_then(|detail| detail.strip_prefix(": "))
+        {
+            let lang = self.ui.language;
+            let detail = lang.tr_error(error);
+            let text = lang.tr_fill("Open file error|{path}: {error}", &[("path", path), ("error", &detail)]);
+            self.follow_active_window();
+            self.message = Some(("Lantern Grid".into(), text));
+        } else {
+            self.alert(e);
         }
     }
 

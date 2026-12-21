@@ -4,6 +4,12 @@
 /// Returns the Dutch translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Edited" => "Bewerkt",
+        "Open file error|{path}: {error}" => "Kan bestand ‘{path}’ niet openen: {error}",
+        "only regular files can be opened" => "Alleen gewone bestanden kunnen worden geopend",
+        "We can't open '{path}': {error}" => "Kan ‘{path}’ niet openen: {error}",
+        "We can't import '{path}': {error}" => "Kan ‘{path}’ niet importeren: {error}",
+        "command `{command}` is not available right now: {reason}" => "De opdracht `{command}` is momenteel niet beschikbaar: {reason}",
         "Sort Ascending" => "Oplopend sorteren",
         "Sort Descending" => "Aflopend sorteren",
         "Select All" => "Alles selecteren",

@@ -6,6 +6,12 @@
 /// Returns the Vietnamese translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Edited" => "Đã chỉnh sửa",
+        "Open file error|{path}: {error}" => "Không thể mở tệp “{path}”: {error}",
+        "only regular files can be opened" => "Chỉ có thể mở tệp thông thường",
+        "We can't open '{path}': {error}" => "Không thể mở “{path}”: {error}",
+        "We can't import '{path}': {error}" => "Không thể nhập “{path}”: {error}",
+        "command `{command}` is not available right now: {reason}" => "Lệnh `{command}` hiện không khả dụng: {reason}",
         "Select All" => "Chọn tất cả",
         "Select All Search Results" => "Chọn tất cả kết quả tìm kiếm",
         "Macros preserved (not executed)" => "Đã giữ lại macro (chưa chạy)",

@@ -9,6 +9,12 @@
 /// Returns the Romanian translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Edited" => "Editat",
+        "Open file error|{path}: {error}" => "Fișierul „{path}” nu poate fi deschis: {error}",
+        "only regular files can be opened" => "Se pot deschide doar fișiere obișnuite",
+        "We can't open '{path}': {error}" => "„{path}” nu poate fi deschis: {error}",
+        "We can't import '{path}': {error}" => "„{path}” nu poate fi importat: {error}",
+        "command `{command}` is not available right now: {reason}" => "Comanda `{command}` nu este disponibilă momentan: {reason}",
         "Sort Ascending" => "Sortare ascendentă",
         "Sort Descending" => "Sortare descendentă",
         "Select All" => "Selectează tot",

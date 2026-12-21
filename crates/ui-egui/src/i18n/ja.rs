@@ -9,6 +9,12 @@
 
 /// English label → Japanese, the shared reference set.
 pub(super) const CORE: &[(&str, &str)] = &[
+    ("Edited", "編集済み"),
+    ("Open file error|{path}: {error}", "ファイル「{path}」を開けません：{error}"),
+    ("only regular files can be opened", "通常ファイルのみ開けます"),
+    ("We can't open '{path}': {error}", "「{path}」を開けません：{error}"),
+    ("We can't import '{path}': {error}", "「{path}」をインポートできません：{error}"),
+    ("command `{command}` is not available right now: {reason}", "コマンド `{command}` は現在使用できません：{reason}"),
     ("Select All", "すべて選択"),
     ("Select All Search Results", "検索結果をすべて選択"),
     ("Macros preserved (not executed)", "マクロは保持されています（未実行）"),

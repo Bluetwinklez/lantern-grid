@@ -4,6 +4,12 @@
 /// Returns the Serbian translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Edited" => "Izmenjeno",
+        "Open file error|{path}: {error}" => "Datoteka „{path}” ne može da se otvori: {error}",
+        "only regular files can be opened" => "Mogu se otvoriti samo obične datoteke",
+        "We can't open '{path}': {error}" => "„{path}” ne može da se otvori: {error}",
+        "We can't import '{path}': {error}" => "„{path}” ne može da se uveze: {error}",
+        "command `{command}` is not available right now: {reason}" => "Komanda `{command}` trenutno nije dostupna: {reason}",
         "Sort Ascending" => "Сортирај растуће",
         "Sort Descending" => "Сортирај опадајуће",
         "Select All" => "Изабери све",

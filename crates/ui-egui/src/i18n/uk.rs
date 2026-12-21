@@ -4,6 +4,12 @@
 /// Returns the Ukrainian translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Edited" => "Змінено",
+        "Open file error|{path}: {error}" => "Не вдалося відкрити файл «{path}»: {error}",
+        "only regular files can be opened" => "Можна відкривати лише звичайні файли",
+        "We can't open '{path}': {error}" => "Не вдалося відкрити «{path}»: {error}",
+        "We can't import '{path}': {error}" => "Не вдалося імпортувати «{path}»: {error}",
+        "command `{command}` is not available right now: {reason}" => "Команда `{command}` наразі недоступна: {reason}",
         "Sort Ascending" => "Сортувати за зростанням",
         "Sort Descending" => "Сортувати за спаданням",
         "Select All" => "Вибрати все",

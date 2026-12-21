@@ -32,6 +32,14 @@ mod quit;
 pub(crate) mod recovery;
 mod view;
 
+pub(crate) fn workbook_window_title(title: &str, dirty: bool, lang: i18n::Language) -> String {
+    if dirty {
+        crate::channel::window_title(&format!("{title} — {}", lang.tr("Edited")))
+    } else {
+        crate::channel::window_title(title)
+    }
+}
+
 impl SheetApp {
     /// Constructs a `SheetApp` with default UI, grid, printing, control and screenshot state and the caller's session and services.
     pub fn new(session: Session, services: Services) -> SheetApp {
@@ -187,8 +195,7 @@ impl SheetApp {
             return;
         }
         let Some(d) = self.session.active() else { return };
-        let title = format!("{}{}", d.display_title(), if d.is_dirty() { " — Edited" } else { "" });
-        let title = crate::channel::window_title(&title);
+        let title = workbook_window_title(&d.display_title(), d.is_dirty(), self.ui.language);
         if self.grid.last_title.as_deref() != Some(title.as_str()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.grid.last_title = Some(title);
@@ -914,6 +921,28 @@ mod lifecycle_tests {
         for p in ["a.csv", "b.TXT", "c.html", "d.xls", "e.ods", "xlsx", "f.xlsx.bak"] {
             assert!(!autosaves(p), "{p}");
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_alert_with_a_path_translates_in_german() {
+        let mut app = app();
+        app.ui.language = i18n::Language::De;
+        let (folder, _) = with_file(&mut app, "alert-{error}", "book.lgrid");
+        let path = folder.to_str().unwrap();
+
+        app.run_or_alert("file.open", serde_json::json!({"path": path}));
+        std::fs::remove_dir(&folder).unwrap();
+
+        let (_, message) = app.message.unwrap();
+        assert_eq!(message, format!("Datei „{path}“ kann nicht geöffnet werden: Nur reguläre Dateien können geöffnet werden"));
+    }
+
+    #[test]
+    fn the_dirty_window_title_uses_the_interface_language() {
+        let lang = i18n::Language::De;
+        assert_eq!(workbook_window_title("Buch", false, lang), crate::channel::window_title("Buch"));
+        assert_eq!(workbook_window_title("Buch", true, lang), crate::channel::window_title("Buch — Bearbeitet"));
     }
 
     #[test]

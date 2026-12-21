@@ -5,6 +5,12 @@
 /// Returns the Turkish translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Edited" => "Düzenlendi",
+        "Open file error|{path}: {error}" => "“{path}” dosyası açılamıyor: {error}",
+        "only regular files can be opened" => "Yalnızca normal dosyalar açılabilir",
+        "We can't open '{path}': {error}" => "“{path}” açılamıyor: {error}",
+        "We can't import '{path}': {error}" => "“{path}” içe aktarılamıyor: {error}",
+        "command `{command}` is not available right now: {reason}" => "`{command}` komutu şu anda kullanılamıyor: {reason}",
         "Sort Ascending" => "Artan sıralama",
         "Sort Descending" => "Azalan sıralama",
         "Select All" => "Tümünü Seç",

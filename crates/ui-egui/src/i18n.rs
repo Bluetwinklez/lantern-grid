@@ -237,12 +237,28 @@ impl Language {
     }
 
     pub(crate) fn tr_error(self, message: &str) -> String {
-        let message = if message.starts_with("command `") { crate::clean_error(message) } else { message.to_owned() };
+        let message = message
+            .strip_prefix("command `")
+            .and_then(|command| command.split_once('`'))
+            .and_then(|(_, tail)| tail.strip_prefix(": "))
+            .unwrap_or(message);
 
-        let translated = self.tr(&message);
-        let fallback = message.rsplit_once('|').map_or(message.as_str(), |(_, label)| label);
+        let translated = self.tr(message);
+        let fallback = message.rsplit_once('|').map_or(message, |(_, label)| label);
 
-        if translated == fallback { message } else { translated.to_owned() }
+        if translated != fallback {
+            return translated.to_owned();
+        }
+        // Engine commands also return error strings to CLI and automation callers. Recover the
+        // arguments of known messages at the UI boundary, before looking up the template.
+        for &key in ERROR_TEMPLATES {
+            if let Some(template) = self.translated(key)
+                && let Some(args) = unfill(key, message)
+            {
+                return fill(template, &args);
+            }
+        }
+        message.to_owned()
     }
 
     /// A worksheet function's description in this language, looked up by the English text of the
@@ -266,6 +282,12 @@ impl Language {
         }
     }
 }
+
+const ERROR_TEMPLATES: &[&str] = &[
+    "We can't open '{path}': {error}",
+    "We can't import '{path}': {error}",
+    "command `{command}` is not available right now: {reason}",
+];
 
 /// Fills in the `{name}` placeholders of a translated template in one pass, so a value that itself
 /// holds `{…}` (a macro or sheet name) is shown as it is and never filled again. A placeholder
@@ -667,6 +689,19 @@ mod tests {
         assert_eq!(unfill("Mismatched {command}", "Mismatch: x"), None);
     }
 
+    #[test]
+    fn formatted_engine_errors_translate_without_replacing_text_inside_arguments() {
+        let lang = Language::De;
+        assert_eq!(
+            lang.tr_error("We can't import 'books/{error}|Q3.ods': invalid package"),
+            "„books/{error}|Q3.ods“ kann nicht importiert werden: invalid package"
+        );
+        assert_eq!(
+            lang.tr_error("command `file.save` is not available right now: see `details`: {command}"),
+            "Der Befehl `file.save` ist derzeit nicht verfügbar: see `details`: {command}"
+        );
+    }
+
     /// The templates the UI translates first and fills in after (status bar, toasts, dialog
     /// notes and titles) keep their placeholders in every catalog, so no value goes missing.
     #[test]
@@ -692,7 +727,11 @@ mod tests {
             "Macro “{name}” stopped: {message}",
             "Ran macro “{name}” ({steps} step)",
             "Ran macro “{name}” ({steps} steps)",
-        ] {
+            "Open file error|{path}: {error}",
+        ]
+        .into_iter()
+        .chain(ERROR_TEMPLATES.iter().copied())
+        {
             for language in Language::ALL {
                 let text = language.tr(template);
                 assert_eq!(placeholders(text), placeholders(template), "{}: {template:?} => {text:?}", language.code());

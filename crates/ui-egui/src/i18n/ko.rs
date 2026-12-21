@@ -4,6 +4,12 @@
 /// Returns the Korean translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Edited" => "편집됨",
+        "Open file error|{path}: {error}" => "파일 ‘{path}’을(를) 열 수 없습니다: {error}",
+        "only regular files can be opened" => "일반 파일만 열 수 있습니다",
+        "We can't open '{path}': {error}" => "‘{path}’을(를) 열 수 없습니다: {error}",
+        "We can't import '{path}': {error}" => "‘{path}’을(를) 가져올 수 없습니다: {error}",
+        "command `{command}` is not available right now: {reason}" => "현재 `{command}` 명령을 사용할 수 없습니다: {reason}",
         "Sort Ascending" => "오름차순 정렬",
         "Sort Descending" => "내림차순 정렬",
         "Select All" => "모두 선택",
