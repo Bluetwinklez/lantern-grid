@@ -25,9 +25,27 @@ fn sheet_lines(app: &mut SheetApp, wb: &Workbook, si: usize) -> Option<super::ge
     {
         return Some(lines.clone());
     }
-    let lines = super::geo::SheetLines::of(sheet);
+    // An edit of cells leaves the rows and columns as they were: when the sheet it changed is
+    // still alive (the undo history holds it) and its lines are the same, only the used range
+    // is new.
+    let kept = app.grid.lines.as_ref().and_then(|(built_from, old)| {
+        let prev = built_from.upgrade()?;
+        same_lines(&prev, sheet).then(|| super::geo::SheetLines { used: sheet.used_range(), ..old.clone() })
+    });
+    let lines = kept.unwrap_or_else(|| super::geo::SheetLines::of(sheet));
     app.grid.lines = Some((Arc::downgrade(sheet), lines.clone()));
     Some(lines)
+}
+
+/// Whether two versions of a sheet have the same row and column sizes, styles and outline:
+/// everything [`super::geo::SheetLines`] holds but the used range.
+fn same_lines(a: &Sheet, b: &Sheet) -> bool {
+    a.default_row_height == b.default_row_height
+        && a.default_col_width == b.default_col_width
+        && a.summary_below == b.summary_below
+        && a.summary_right == b.summary_right
+        && a.rows == b.rows
+        && a.cols == b.cols
 }
 
 /// Whether `built_from` still is sheet `si` of `wb`, unchanged (see `GridState::lines`).

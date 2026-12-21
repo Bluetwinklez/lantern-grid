@@ -43,6 +43,15 @@ pub(crate) fn workbook_window_title(title: &str, dirty: bool, lang: i18n::Langua
 impl SheetApp {
     /// Constructs a `SheetApp` with default UI, grid, printing, control and screenshot state and the caller's session and services.
     pub fn new(session: Session, services: Services) -> SheetApp {
+        // Desktop: an edit with many dependent formulas is recalculated on a worker.
+        #[cfg(not(target_arch = "wasm32"))]
+        let session = {
+            let mut session = session;
+            if session.defer_recalc_over.is_none() {
+                session.defer_recalc_over = Some(calculation::DEFER_RECALC_OVER);
+            }
+            session
+        };
         SheetApp {
             session,
             ui: UiState::default(),
@@ -87,6 +96,8 @@ impl SheetApp {
             recovery: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             calculation: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            deferred_calc: None,
             #[cfg(not(target_arch = "wasm32"))]
             wake_background_logic: false,
             fonts_bound: Vec::new(),
@@ -179,6 +190,8 @@ impl SheetApp {
         self.poll_file_jobs(ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_calculation(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_deferred_calc(ctx);
         self.autosave(ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.recovery_tick(ctx);

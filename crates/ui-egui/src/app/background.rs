@@ -32,6 +32,11 @@ impl<T: Send + 'static> Background<T> {
         Ok(Self { receiver: rx, wake })
     }
 
+    /// Blocks until the worker sends its result (or stops).
+    pub(crate) fn wait(&self) -> Result<T, &'static str> {
+        self.receiver.recv().map_err(|_| "The background worker stopped.")
+    }
+
     /// Polls without blocking, including on logic-only frames.
     pub(crate) fn poll(&self, ctx: &egui::Context) -> Option<Result<T, &'static str>> {
         // Register before checking the channel. If the worker already exited without a

@@ -172,6 +172,8 @@ impl SheetApp {
 
     pub(crate) fn run_file_action(&mut self, id: &str, params: Json) -> Result<(), String> {
         #[cfg(not(target_arch = "wasm32"))]
+        self.finish_deferred_calc_now();
+        #[cfg(not(target_arch = "wasm32"))]
         {
             let disk_save = match id {
                 "file.save" => Some("file.save"),
@@ -213,6 +215,7 @@ impl SheetApp {
     /// immediate result keep using the synchronous command route.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn queue_disk_save(&mut self, id: &'static str, params: &Json, autosave: bool) -> Result<bool, String> {
+        self.finish_deferred_calc_now();
         if !autosave {
             self.settle_drafts()?;
         }
@@ -364,7 +367,7 @@ impl SheetApp {
         let autosave_due =
             self.ui.autosave && self.editor.is_none() && self.text_box_editor.is_none() && now - self.grid.last_autosave > 2000.0 && dirty_xlsx;
         #[cfg(not(target_arch = "wasm32"))]
-        let autosave_due = autosave_due && !self.file_jobs.writing() && self.calculation.is_none();
+        let autosave_due = autosave_due && !self.file_jobs.writing() && self.calculation.is_none() && self.deferred_calc.is_none();
         if autosave_due {
             self.grid.last_autosave = now;
             #[cfg(not(target_arch = "wasm32"))]

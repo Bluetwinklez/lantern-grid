@@ -70,6 +70,7 @@ impl SheetApp {
         {
             return Ok(false);
         }
+        self.finish_deferred_calc_now();
         if !self.printing.ready() {
             return Err("Select an available printer in File > Print before submitting.".into());
         }

@@ -1066,6 +1066,66 @@ impl CalculatedWorkbook {
     }
 }
 
+/// The recalculation an edit left for later (see `Session::defer_recalc_over`), taken off the
+/// workbook with its calculation state to run on a worker.
+pub struct DeferredRecalc {
+    document: u64,
+    revision: u64,
+    wb: std::sync::Arc<crate::model::Workbook>,
+    keys: Vec<crate::calc::Key>,
+    calc: crate::calc::Calc,
+}
+
+impl DeferredRecalc {
+    pub(crate) fn new(
+        document: u64,
+        revision: u64,
+        wb: std::sync::Arc<crate::model::Workbook>,
+        keys: Vec<crate::calc::Key>,
+        calc: crate::calc::Calc,
+    ) -> Self {
+        Self { document, revision, wb, keys, calc }
+    }
+
+    /// The same incremental recalculation the edit would have run in its command.
+    pub fn calculate(mut self) -> RecalculatedCells {
+        let mut wb = (*self.wb).clone();
+        self.calc.cells_changed(&mut wb, &self.keys);
+        RecalculatedCells { document: self.document, revision: self.revision, snapshot: std::sync::Arc::downgrade(&self.wb), wb, calc: self.calc }
+    }
+}
+
+pub struct RecalculatedCells {
+    document: u64,
+    revision: u64,
+    snapshot: std::sync::Weak<crate::model::Workbook>,
+    wb: crate::model::Workbook,
+    calc: crate::calc::Calc,
+}
+
+impl RecalculatedCells {
+    /// Installs the result when the workbook is still the one it was taken from. Returns
+    /// `false` otherwise: the workbook then still waits, and
+    /// `Session::settle_deferred_recalc` (or the next command) recalculates it.
+    pub fn finish(self, s: &mut Session) -> bool {
+        let Some(index) = s.document_index(self.document) else { return false };
+        let d = &mut s.docs[index];
+        if !matches!(d.deferred, Some(crate::Deferred::Taken))
+            || d.revision != self.revision
+            || self.snapshot.as_ptr() != std::sync::Arc::as_ptr(&d.wb)
+        {
+            return false;
+        }
+        // Navigation can change the active sheet without changing workbook content.
+        self.wb.set_active_sheet(d.wb.active_sheet());
+        d.wb = std::sync::Arc::new(self.wb);
+        d.calc = self.calc;
+        d.deferred = None;
+        d.revision += 1;
+        true
+    }
+}
+
 fn calc_options(s: &mut Session, p: &Json) -> Result<Json> {
     let mode = match str_param(p, "mode") {
         Some("manual") => Some(CalcMode::Manual),
@@ -1343,5 +1403,63 @@ mod background_calculation_tests {
         let d = s.doc().unwrap();
         assert_eq!(d.revision, revision);
         assert_eq!(d.wb.active().unwrap().value(CellRef::new(0, 1)), Value::Number(6.0));
+    }
+
+    /// A1 feeds a chain B1 → B2 → … → B40 and a column C2:C40 = A1*row: 79 dependents.
+    fn chained() -> Session {
+        let mut s = Session::new();
+        s.new_workbook();
+        s.execute("cell.set", json!({"cell": "A1", "input": "1"})).unwrap();
+        s.execute("cell.set", json!({"cell": "B1", "input": "=A1+1"})).unwrap();
+        for row in 2..=40 {
+            s.execute("cell.set", json!({"cell": format!("B{row}"), "input": format!("=B{}+1", row - 1)})).unwrap();
+            s.execute("cell.set", json!({"cell": format!("C{row}"), "input": format!("=A1*{row}")})).unwrap();
+        }
+        s
+    }
+
+    fn values(s: &Session) -> Vec<Value> {
+        let sh = s.doc().unwrap().wb.active().unwrap().clone();
+        (0..40).flat_map(|r| (0..3).map(move |c| CellRef::new(r, c))).map(|c| sh.value(c)).collect()
+    }
+
+    #[test]
+    fn an_edit_past_the_threshold_is_calculated_on_a_worker_like_in_the_command() {
+        let mut sync = chained();
+        sync.execute("cell.set", json!({"cell": "A1", "input": "5"})).unwrap();
+
+        let mut s = chained();
+        s.defer_recalc_over = Some(10);
+        // A small edit (one dependent) still recalculates in the command.
+        s.execute("cell.set", json!({"cell": "B40", "input": "=B39+1"})).unwrap();
+        assert!(!s.recalc_deferred());
+        s.execute("cell.set", json!({"cell": "A1", "input": "5"})).unwrap();
+        assert!(s.recalc_deferred(), "79 dependents > 10: left for a worker");
+        assert_eq!(s.doc().unwrap().wb.active().unwrap().value(CellRef::new(39, 1)), Value::Number(41.0), "not yet recalculated");
+        let job = s.take_deferred_recalc().expect("a deferred recalculation");
+        assert!(s.take_deferred_recalc().is_none(), "taken once");
+        let done = std::thread::spawn(move || job.calculate()).join().unwrap();
+        assert!(done.finish(&mut s));
+        assert!(!s.recalc_deferred());
+        assert_eq!(values(&s), values(&sync), "the worker's result is the command's");
+
+        // Without a worker the next command settles it first, so it reads current values.
+        let mut s = chained();
+        s.defer_recalc_over = Some(10);
+        s.execute("cell.set", json!({"cell": "A1", "input": "5"})).unwrap();
+        assert!(s.recalc_deferred());
+        s.execute("cell.set", json!({"cell": "D1", "input": "=B40"})).unwrap();
+        assert!(!s.recalc_deferred());
+        assert_eq!(values(&s), values(&sync));
+        assert_eq!(s.doc().unwrap().wb.active().unwrap().value(CellRef::new(0, 3)), Value::Number(45.0));
+
+        // A worker's result that a newer command overtook is dropped; the command recalculated.
+        let mut s = chained();
+        s.defer_recalc_over = Some(10);
+        s.execute("cell.set", json!({"cell": "A1", "input": "5"})).unwrap();
+        let job = s.take_deferred_recalc().unwrap();
+        s.execute("cell.set", json!({"cell": "D1", "input": "=B40"})).unwrap();
+        assert!(!job.calculate().finish(&mut s));
+        assert_eq!(values(&s), values(&sync));
     }
 }

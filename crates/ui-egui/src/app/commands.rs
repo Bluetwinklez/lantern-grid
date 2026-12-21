@@ -8,6 +8,9 @@ impl SheetApp {
     /// Runs an engine command (or a UI command) and handles UI requests it makes.
     pub fn run(&mut self, id: &str, params: Json) -> Result<Json, String> {
         let r = self.run_command(id, params);
+        // An edit with many dependent formulas left its recalculation for a worker.
+        #[cfg(not(target_arch = "wasm32"))]
+        self.start_deferred_calc();
         // This copy leaves the system clipboard alone: note what it holds, so Paste can tell
         // that Lantern Grid's copy is newer while that text is still there.
         if matches!(id, "edit.copy" | "edit.cut") && r.is_ok() {
@@ -32,6 +35,9 @@ impl SheetApp {
     }
 
     pub(super) fn run_command(&mut self, id: &str, params: Json) -> Result<Json, String> {
+        // What runs next reads current values.
+        #[cfg(not(target_arch = "wasm32"))]
+        self.finish_deferred_calc_now();
         #[cfg(not(target_arch = "wasm32"))]
         if self.file_jobs.writing()
             && matches!(id, "file.save" | "file.saveAs" | "file.exportCsv" | "file.exportHtml" | "file.exportPdf" | "file.close" | "window.close")
@@ -142,6 +148,8 @@ impl SheetApp {
     }
 
     pub fn run_or_alert(&mut self, id: &str, params: Json) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.finish_deferred_calc_now();
         // A menu/shortcut opens the settings first; the Print page's button submits explicitly.
         if id == "file.print" {
             if self.services.print_native.is_some() {

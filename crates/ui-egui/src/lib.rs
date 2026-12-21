@@ -288,6 +288,9 @@ pub struct SheetApp {
     pub(crate) recovery: app::recovery::Recovery,
     #[cfg(not(target_arch = "wasm32"))]
     calculation: Option<app::calculation::PendingCalculation>,
+    /// An edit's recalculation running on a worker (`Session::defer_recalc_over`).
+    #[cfg(not(target_arch = "wasm32"))]
+    deferred_calc: Option<app::background::Background<lantern_grid_engine::cmd::formulas::RecalculatedCells>>,
     #[cfg(not(target_arch = "wasm32"))]
     wake_background_logic: bool,
     pub toast: Option<(String, f64)>,

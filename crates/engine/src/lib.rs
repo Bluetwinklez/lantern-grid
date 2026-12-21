@@ -234,6 +234,18 @@ pub struct DocState {
     /// The Distinct Count PivotTable value fields (sheet, pivot, value) an .xlsx save has already
     /// told the user about (#3336), so only a field not yet disclosed raises the notice again.
     pub distinct_disclosed: Vec<(usize, usize, usize)>,
+    /// Copied from [`Session::defer_recalc_over`] when a command starts.
+    pub(crate) defer_over: Option<usize>,
+    /// The recalculation an edit left for later (see [`Session::defer_recalc_over`]).
+    pub(crate) deferred: Option<Deferred>,
+}
+
+/// A recalculation an edit left for later: the cells the edit changed, or, once
+/// [`Session::take_deferred_recalc`] handed them to a worker, only the mark that one is running.
+#[derive(Clone, Debug)]
+pub(crate) enum Deferred {
+    Cells(Vec<lantern_grid_calc::Key>),
+    Taken,
 }
 
 static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -378,6 +390,8 @@ impl DocState {
             edits: None,
             go_to_recent: vec![],
             distinct_disclosed: vec![],
+            defer_over: None,
+            deferred: None,
         }
     }
     pub fn is_dirty(&self) -> bool {
@@ -592,6 +606,11 @@ pub struct Session {
     /// Measures cell text for AutoFit Column Width. Without it (CLI, MCP) AutoFit uses
     /// [`cmd::format::approx_text_width`].
     pub text_width: Option<TextWidth>,
+    /// Set by a front end that calculates on a worker: an edit whose cells have more dependent
+    /// formulas than this leaves their recalculation for later. The next command finishes it
+    /// first ([`Session::settle_deferred_recalc`]), and a front end may hand it to a worker
+    /// ([`Session::take_deferred_recalc`]). `None` (the default) recalculates in the command.
+    pub defer_recalc_over: Option<usize>,
 }
 
 impl Session {
@@ -619,6 +638,39 @@ impl Session {
         self.docs.get(self.active)
     }
     /// Where the open workbook with this [`DocState::uid`] is in [`Session::documents`].
+    /// Finishes, here and now, every recalculation an edit left for later (see
+    /// [`Session::defer_recalc_over`]): values read after this are current. One a worker took is
+    /// done again from scratch, and the worker's result is then dropped. Nothing to do is cheap.
+    pub fn settle_deferred_recalc(&mut self) {
+        for d in self.docs.iter_mut() {
+            let Some(deferred) = d.deferred.take() else { continue };
+            let mut wb = (*d.wb).clone();
+            match deferred {
+                Deferred::Cells(keys) => d.calc.cells_changed(&mut wb, &keys),
+                Deferred::Taken => d.calc.recalc_all(&mut wb),
+            }
+            d.wb = Arc::new(wb);
+            d.revision += 1;
+        }
+    }
+
+    /// Whether a workbook has a recalculation left for later.
+    pub fn recalc_deferred(&self) -> bool {
+        self.docs.iter().any(|d| d.deferred.is_some())
+    }
+
+    /// Hands a recalculation an edit left for later to the caller, to run on a worker
+    /// ([`cmd::formulas::DeferredRecalc::calculate`]) and install with
+    /// [`cmd::formulas::RecalculatedCells::finish`]. Until then the workbook's calculation state is
+    /// a placeholder, and any command recalculates it from scratch first.
+    pub fn take_deferred_recalc(&mut self) -> Option<cmd::formulas::DeferredRecalc> {
+        let d = self.docs.iter_mut().find(|d| matches!(d.deferred, Some(Deferred::Cells(_))))?;
+        let Some(Deferred::Cells(keys)) = d.deferred.replace(Deferred::Taken) else { return None };
+        let placeholder = d.calc.fork_for_full_recalc();
+        let calc = std::mem::replace(&mut d.calc, placeholder);
+        Some(cmd::formulas::DeferredRecalc::new(d.uid, d.revision, d.wb.clone(), keys, calc))
+    }
+
     pub fn document_index(&self, uid: u64) -> Option<usize> {
         self.docs.iter().position(|d| d.uid == uid)
     }
@@ -746,6 +798,13 @@ impl Session {
         params: Json,
         run: impl FnOnce(&mut Self, &Json, &CommandSpec) -> Result<Json>,
     ) -> Result<Json> {
+        // Every command sees current values: a recalculation an edit left for later is finished
+        // first. Only a command's own edits may leave one, and only when the front end asked.
+        self.settle_deferred_recalc();
+        let defer = self.defer_recalc_over;
+        for d in self.docs.iter_mut() {
+            d.defer_over = defer;
+        }
         let spec = find_command(id).ok_or_else(|| EngineError::UnknownCommand(id.to_string()))?;
         if let Err(why) = (spec.enabled)(self) {
             return Err(EngineError::Disabled(id.to_string(), why));
@@ -838,6 +897,7 @@ impl Session {
                         d.redo.clear();
                     }
                     d.calc.rebuild(&d.wb);
+                    d.deferred = None;
                 }
                 if self.journal_paused != paused_before {
                     self.journal_paused = paused_before;

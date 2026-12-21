@@ -1127,10 +1127,25 @@ pub(crate) fn commit<R>(d: &mut DocState, f: impl FnOnce(&mut Ctx) -> Result<R>)
     if let Some(t0) = t0 {
         eprintln!("commit: edit {:?}, {} changed", since(t0), changed.len());
     }
-    if structural || recalc_all {
+    // An earlier edit in this command may have left its recalculation for later (see
+    // `Session::defer_recalc_over`): it is done with this one.
+    let mut keys: Vec<lantern_grid_calc::Key> = Vec::new();
+    let mut full = structural || recalc_all;
+    match d.deferred.take() {
+        Some(crate::Deferred::Cells(left)) => keys = left,
+        Some(crate::Deferred::Taken) => full = true,
+        None => {}
+    }
+    if full {
         d.calc.recalc_all(&mut wb);
-    } else if !changed.is_empty() {
-        d.calc.cells_changed(&mut wb, &changed);
+    } else if !changed.is_empty() || !keys.is_empty() {
+        keys.extend(changed.iter().copied());
+        let defer = d.defer_over.is_some_and(|limit| !has_auto_refresh_pivots(&wb) && dependents_exceed(&d.calc.graph, &keys, limit));
+        if defer {
+            d.deferred = Some(crate::Deferred::Cells(keys));
+        } else {
+            d.calc.cells_changed(&mut wb, &keys);
+        }
     }
     controls::sync_linked_values(&mut wb);
     // PivotTables with Refresh on edit follow their (recalculated) source, then whatever reads
@@ -1167,6 +1182,33 @@ pub(crate) fn commit<R>(d: &mut DocState, f: impl FnOnce(&mut Ctx) -> Result<R>)
     d.wb = std::sync::Arc::new(wb);
     d.selection = sel;
     Ok(r)
+}
+
+/// Whether more than `limit` formulas depend, directly or through other formulas, on the cells
+/// in `changed`. Stops counting past `limit`, so a large edit costs at most that many visits.
+fn dependents_exceed(graph: &lantern_grid_calc::recalc::Graph, changed: &[lantern_grid_calc::Key], limit: usize) -> bool {
+    let mut seen: std::collections::HashSet<lantern_grid_calc::Key> = std::collections::HashSet::new();
+    let mut stack: Vec<lantern_grid_calc::Key> = changed.to_vec();
+    let mut found: Vec<lantern_grid_calc::Key> = Vec::new();
+    while let Some((sheet, cell)) = stack.pop() {
+        found.clear();
+        graph.dependents(sheet, cell, &mut found);
+        for &k in &found {
+            if seen.insert(k) {
+                if seen.len() > limit {
+                    return true;
+                }
+                stack.push(k);
+            }
+        }
+    }
+    false
+}
+
+/// A PivotTable that refreshes on edit reads recalculated values in the same command, so a
+/// workbook with one never leaves its recalculation for later.
+fn has_auto_refresh_pivots(wb: &Workbook) -> bool {
+    wb.sheets.iter().any(|sh| sh.pivots.iter().any(|p| p.auto_refresh))
 }
 
 /// "Set precision as displayed": a number typed, pasted or reformatted is stored as its format
