@@ -119,8 +119,14 @@ fn calc_options(app: &mut SheetApp, ui: &mut Ui, lang: Language, calc: &lantern_
     }
     // Maximum Iterations and Maximum Change apply only while iteration is on, as in Excel.
     iteration_options(app, ui, lang, calc, iterative);
-    // TODO: add "Set precision as displayed" here once `formulas.calculationOptions` takes
-    // `precisionAsDisplayed` (PR #1366); the model already stores it.
+    // Excel's "Set precision as displayed" (Advanced › When calculating this workbook). Turning it on
+    // rounds every number constant to its format, as one undoable edit.
+    ui.add_space(4.0);
+    let mut precision = calc.precision_as_displayed;
+    if ui.checkbox(&mut precision, lang.tr("Set precision as displayed")).changed() {
+        app.run_or_alert("formulas.calculationOptions", json!({"precisionAsDisplayed": precision}));
+    }
+    dim(ui, lang.tr("Numbers are kept as their format shows them. Turning this on rounds them; Undo brings them back."));
 }
 
 /// Maximum Iterations and Maximum Change, live only while iterative calculation is on.

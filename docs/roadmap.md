@@ -27,7 +27,7 @@ workflow, would make Lantern Grid pre-alpha.
 | Build a model: enter data and formulas, recalc, save XLSX, reopen | yes | 492 working functions, dynamic arrays, LET/LAMBDA, names, tables; XLSX round-trip tests (`crates/xlsx/src/tests/roundtrip.rs`). Edge-case bugs (#57 15-digit equality, stale spills #133/#139) give wrong results in specific cases, not in the workflow | 0 (fixes are beta work, gap #6) |
 | Open a colleague's XLSX, edit, save, hand it back | partial, not blocking | Typical workbooks open and save with cells, styles, CF, validation, tables, names and pivots; unmodelled parts are dropped with a warning (gap #3); Excel-side repair prompts unverified (gap #1); ~100 MB files fail (#175) | 0 for alpha (gaps #1–#3 are beta gates) |
 | Format and present: number formats, styles, conditional formatting, print or PDF | yes | Full number-format language, 47 cell styles, all CF kinds, Page Break Preview, PDF export and printing. PDF can't carry non-Latin text (gap #5) | 0 |
-| Analyze: sort, filter, tables, PivotTable | yes | Multi-level sort, AutoFilter, tables with totals, PivotTables with field list, layouts, grouping, refresh and XLSX round-trip. Calculated fields done; slicers missing (gap #8) | 0 |
+| Analyze: sort, filter, tables, PivotTable | yes | Multi-level sort, AutoFilter, tables with totals, PivotTables with field list, layouts, grouping, refresh and XLSX round-trip. Calculated fields and items, PivotCharts and table slicers done; pivot slicers and timelines missing (gap #8) | 0 |
 | Chart the data | partial, not blocking | Column, bar, line, pie, area, scatter, combo, histogram, box, waterfall, funnel, treemap, sunburst and stock charts are created, edited and survive save and reopen; doughnut charts draw every series as a ring (first series innermost) with editable hole size and first slice angle; trendlines are drawn; no axis options (gap #4) | 0 for alpha |
 | Import and export CSV | yes | Encoding and delimiter detection on read, CSV/TSV write; exports raw rather than displayed values (gap #19) | 0 |
 
@@ -50,7 +50,7 @@ and edge features. Each gate links its gap.
 | Text in every script renders and exports | #5 | 12–20 |
 | Calculation correctness bugs closed; iterative calculation | #6 | 10–15 |
 | `.xls` import, password-protected workbooks | #7 | 28–42 |
-| PivotTables: slicers, calculated fields, PivotCharts, verified in Excel | #8 | 20–30 |
+| PivotTables: pivot slicers, timelines, verified in Excel | #8 | 20–30 |
 | Keyboard: key tips, shortcut audit, context menus | #9 | 12–20 |
 | Field crashes and freezes closed; autosave/recovery soak | #10 | 8–12 |
 | **Total** | | **~165–255 (≈160–240 after overlap with the PR queue)** |

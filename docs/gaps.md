@@ -69,8 +69,7 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
   (Chinese text) awaits confirmation; #54 (symbols as boxes on Fedora). Arabic shared shaping/bidi,
   editing and cell Context/LTR/RTL now have focused regressions and full gates. Arabic font
   delivery and PDF output are separate PRs; other script shaping still needs verification.
-- **Missing:** CJK font fallback, complex shaping (Arabic, Devanagari, Thai), bidi, non-Latin PDF outside Arabic.
-- **Evidence:** system-font fallback for CJK, Thai and Hebrew landed in #38 (closed #32), and for
+- **Fonts and PDF:** system-font fallback for CJK, Thai and Hebrew landed in #38 (closed #32), and for
   Arabic (system, fontconfig and lantern-fonts faces); a UI font with Arabic of its own (DejaVu Sans
   in the Flatpak) still draws interface Arabic ahead of fontconfig's choice (#229); #142
   (Chinese text) awaits confirmation; #54 (symbols as boxes on Fedora); no shaping for Arabic or
@@ -99,10 +98,10 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
   routine in business.
 - **Estimate:** 14–21 h (`.xls` objects 10–15, encryption 4–6). [file-format-parity.md](file-format-parity.md)
 
-### 8. PivotTables: no slicers, calculated items, PivotCharts; unverified in Excel (F)
-- **Evidence:** `parity-checklist.md` missing `insert.slicer`, `insert.timeline`,
-  `insert.pivotChart`, `table.insertSlicer`; calculated items and Generate GetPivotData missing (calculated fields,
-  values on rows and GETPIVOTDATA done). Show Details (double-click a value, subtotal or grand total cell) lists
+### 8. PivotTables: pivot slicers and timelines missing; unverified in Excel (F)
+- **Evidence:** PivotCharts, table slicers (one table column, kept on XLSX save), calculated fields
+  and items, values on rows, GETPIVOTDATA and Generate GETPIVOTDATA are done. Missing: slicers on
+  a PivotTable and timelines (`insert.timeline` is catalog-only). Show Details (double-click a value, subtotal or grand total cell) lists
   its source records on a new sheet. The "Enable show details" option (`pivot.options`
   `enableShowDetails`, saved as `enableDrill`) turns it off; it has no PivotTable Options dialog
   yet (command only). Refreshing a file's pivot keeps its sort-by-value, captions, item order and layout settings; Excel's order among items with equal sort values is not reproduced.
@@ -123,12 +122,12 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
 
 ## After beta
 
-### 11. No localization at all (L)
-- Catalog: ribbon-only in five languages (#31, #104, #82; ~12% of strings each), and 943 strings
-  (~43%) in Japanese (10-17) and Brazilian Portuguese, including the dialog labels, messages, File
-  view and menus. The remaining dialogs, menus and messages are English; en-US function names and
-  separators (#45); German in PR #163. **Estimate:**
-  100–165 h including #5. [localization-parity.md](localization-parity.md)
+### 11. Localization: 18 interface catalogs, gaps remain (L)
+- Catalog: 18 languages ship an interface catalog (`crates/ui-egui/src/i18n/`), each held to a
+  minimum key count by `cargo xtask i18n-report --check`. Missing: the newer macro-editor and
+  control strings, which still show in English, and localized function names and separators
+  beyond Spanish (#45). **Estimate:** 40–80 h including #5.
+  [localization-parity.md](localization-parity.md)
 
 ### 12. Get & Transform, external data, data model (F)
 - No Power Query editor, connections, refresh, From Web/database/folder sources, relationships or

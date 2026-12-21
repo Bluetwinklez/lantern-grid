@@ -803,3 +803,36 @@ fn control_requests_route_to_a_window_and_list_windows() {
     let r = call(&mut h, "engine.execute", serde_json::json!({"command": "cell.get", "params": {"cell": "A1"}, "window": 999}));
     assert_eq!(r["ok"], false, "{r}");
 }
+
+/// Options › Formulas › Set precision as displayed switches the workbook setting, rounds numbers
+/// to their formats, and switches back.
+#[test]
+fn options_sets_precision_as_displayed() {
+    use egui::accesskit::Role;
+    let mut session = Session::new();
+    session.new_workbook();
+    session.execute("cell.set", serde_json::json!({"cell": "A1", "input": "1.23456"})).unwrap();
+    session.execute("home.numberFormat", serde_json::json!({"range": "A1", "code": "0.00"})).unwrap();
+    let mut h = crate::common::builder().with_size(egui::vec2(1200.0, 1600.0)).build_ui_state(
+        |ui, app: &mut SheetApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        crate::common::prepare(SheetApp::new(session, Services::default())),
+    );
+    h.run_steps(4);
+    h.state_mut().run("file.options", serde_json::json!({})).unwrap();
+    h.run_steps(3);
+    let on = |h: &egui_kittest::Harness<'static, SheetApp>| h.state().session.active().unwrap().wb.calc.precision_as_displayed;
+    assert!(!on(&h));
+    h.get_by_role_and_label(Role::CheckBox, "Set precision as displayed").click();
+    h.run_steps(3);
+    assert!(on(&h), "the checkbox turns the setting on");
+    assert!(h.state().message.is_none());
+    let a1 = h.state_mut().session.execute("cell.get", serde_json::json!({"cell": "A1"})).unwrap();
+    assert_eq!(a1["value"].as_f64(), Some(1.23), "A1 is rounded to its format: {a1}");
+    h.get_by_role_and_label(Role::CheckBox, "Set precision as displayed").click();
+    h.run_steps(3);
+    assert!(!on(&h), "a second click turns it off");
+}
