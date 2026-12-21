@@ -336,7 +336,7 @@ mod tests {
                 },
                 SheetApp::new(s, Default::default()),
             );
-        h.run_steps(8);
+        h.run_steps(40);
         h
     }
 

@@ -406,7 +406,7 @@ fn a_button_from_a_file_asks_before_it_runs() {
     assert_eq!(d.name(), "controlQuestion");
     let text = d.values["text"].as_str().unwrap_or("").to_string();
     assert!(text.contains("came with a workbook you opened"), "{text}");
-    h.get_by_label(" Run ").click();
+    h.get_all_by_label("Run").last().expect("Run button").click();
     h.run_steps(2);
     assert_eq!(cell(&h, "H1"), Value::text("pressed"), "Run presses it again with the approval");
     assert!(h.state().dialog.is_none());
@@ -446,7 +446,7 @@ fn an_answer_does_not_run_an_action_reassigned_while_the_question_was_open() {
     let (a, b) = (scratch("a.csv"), scratch("b.csv"));
     ask_export(&mut h, ids.button, &a);
     h.state_mut().session.execute("control.assign", json!({"id": ids.button, "command": "file.exportCsv", "params": {"path": b}})).unwrap();
-    answer(&mut h, " Run ");
+    answer(&mut h, "Run");
     assert!(!a.exists() && !b.exists(), "the stale answer ran nothing");
     assert!(h.state().dialog.as_ref().is_none_or(|d| d.name() != "controlQuestion"));
     let msg = h.state().message.clone().map(|m| m.1).unwrap_or_default();
@@ -457,14 +457,14 @@ fn an_answer_does_not_run_an_action_reassigned_while_the_question_was_open() {
     h.run_steps(4);
     let text = h.state().dialog.clone().map(|d| d.values["text"].as_str().unwrap_or("").to_string()).unwrap_or_default();
     assert!(text.contains(&b.display().to_string()), "{text}");
-    answer(&mut h, " Run ");
+    answer(&mut h, "Run");
     assert!(b.exists() && !a.exists(), "the new question's answer runs the new action");
     let _ = std::fs::remove_file(&b);
     // A change to a different command, and to a macro, is refused the same way.
     let c = scratch("c.csv");
     ask_export(&mut h, ids.button, &c);
     h.state_mut().session.execute("control.assign", json!({"id": ids.button, "macro": "Mark"})).unwrap();
-    answer(&mut h, " Run ");
+    answer(&mut h, "Run");
     assert!(!c.exists());
     assert_eq!(cell(&h, "H1"), Value::Empty, "the macro put in its place did not run");
 }
@@ -477,7 +477,7 @@ fn an_answer_runs_when_the_action_is_reassigned_unchanged() {
     let a = scratch("same.csv");
     ask_export(&mut h, ids.button, &a);
     h.state_mut().session.execute("control.assign", json!({"id": ids.button, "command": "file.exportCsv", "params": {"path": a}})).unwrap();
-    answer(&mut h, " Run ");
+    answer(&mut h, "Run");
     assert!(a.exists(), "{:?}", h.state().message);
     assert!(h.state().message.is_none(), "{:?}", h.state().message);
     let _ = std::fs::remove_file(&a);
@@ -491,7 +491,7 @@ fn an_answer_runs_nothing_when_the_button_or_its_workbook_is_gone() {
     let a = scratch("gone.csv");
     ask_export(&mut h, ids.button, &a);
     h.state_mut().session.execute("object.delete", json!({"kind": "control", "id": ids.button})).unwrap();
-    answer(&mut h, " Run ");
+    answer(&mut h, "Run");
     assert!(!a.exists());
     let msg = h.state().message.clone().map(|m| m.1).unwrap_or_default();
     assert!(msg.contains("gone"), "{msg}");
@@ -506,7 +506,7 @@ fn an_answer_runs_nothing_when_the_button_or_its_workbook_is_gone() {
     }
     let id = s.execute("insert.button", json!({"at": "E12", "command": "file.exportCsv", "params": {"path": a}})).unwrap()["control"].as_u64();
     assert_eq!(id, Some(u64::from(ids.button)), "the other workbook's button has the same id");
-    answer(&mut h, " Run ");
+    answer(&mut h, "Run");
     assert!(!a.exists(), "the answer belongs to the first workbook's button");
 
     // The workbook closed.
@@ -514,7 +514,7 @@ fn an_answer_runs_nothing_when_the_button_or_its_workbook_is_gone() {
     ask_export(&mut h, ids.button, &a);
     h.state_mut().session.execute("file.close", json!({"force": true, "document": true})).unwrap();
     assert!(h.state().session.doc().is_err(), "no workbook is open");
-    answer(&mut h, " Run ");
+    answer(&mut h, "Run");
     assert!(!a.exists());
 }
 
@@ -543,25 +543,25 @@ fn an_overwrite_answer_applies_only_to_the_output_it_asked_about() {
             json!({"name": "Note", "replace": true, "steps": [{"command": "cell.set", "params": {"cell": "H3", "input": "noted"}}]}),
         )
         .unwrap();
-    answer(&mut h, " Overwrite ");
+    answer(&mut h, "Overwrite");
     assert_eq!((cell(&h, "H2"), cell(&h, "H3")), (Value::text("keep"), Value::text("keep too")));
     // The output cell given to the button changes.
     h.state_mut().message = None;
     ask(&mut h);
     h.state_mut().session.execute("control.assign", json!({"id": ids.button, "macro": "Note", "output": "H2"})).unwrap();
-    answer(&mut h, " Overwrite ");
+    answer(&mut h, "Overwrite");
     assert_eq!((cell(&h, "H2"), cell(&h, "H3")), (Value::text("keep"), Value::text("keep too")));
     // The selection the macro runs on changes.
     h.state_mut().message = None;
     h.state_mut().session.execute("control.assign", json!({"id": ids.button, "macro": "Note"})).unwrap();
     ask(&mut h);
     h.state_mut().session.execute("selection.set", json!({"cell": "A21"})).unwrap();
-    answer(&mut h, " Overwrite ");
+    answer(&mut h, "Overwrite");
     assert_eq!(cell(&h, "H3"), Value::text("keep too"));
     // Nothing changed: Overwrite overwrites.
     h.state_mut().message = None;
     ask(&mut h);
-    answer(&mut h, " Overwrite ");
+    answer(&mut h, "Overwrite");
     assert_eq!(cell(&h, "H3"), Value::text("noted"));
 }
 
@@ -689,7 +689,7 @@ fn assign_action_and_format_control_dialogs() {
         d.values.insert("params".into(), json!("{\"cell\": \"H2\", \"input\": \"cmd\"}"));
     }
     h.run_steps(2);
-    h.get_by_label("   OK   ").click();
+    h.get_all_by_label("OK").last().expect("OK button").click();
     h.run_steps(2);
     assert!(h.state().dialog.is_none(), "{:?}", h.state().message);
     assert!(matches!(control(&h, ids.button).action, Some(lantern_grid_engine::model::ControlAction::Command { ref id, .. }) if id == "cell.set"));
@@ -715,7 +715,7 @@ fn assign_action_and_format_control_dialogs() {
         d.values.insert("link".into(), json!("$D$1"));
     }
     h.run_steps(2);
-    h.get_by_label("   OK   ").click();
+    h.get_all_by_label("OK").last().expect("OK button").click();
     h.run_steps(2);
     let c = control(&h, ids.spin);
     assert_eq!((c.max, c.value, c.link.as_deref()), (40, 30, Some("$D$1")));

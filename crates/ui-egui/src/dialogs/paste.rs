@@ -66,12 +66,12 @@ pub(super) fn paste_special(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialo
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let ok = ui.add(
-                egui::Button::new(egui::RichText::new(format!("   {}   ", lang.tr("OK"))).color(t.on_accent)).fill(t.accent),
+                egui::Button::new(egui::RichText::new(lang.tr("OK")).color(t.on_accent)).min_size(egui::vec2(64.0, 0.0)).fill(t.accent),
             );
             if ok.clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                 *confirm = true;
             }
-            if ui.button(format!(" {} ", lang.tr("Cancel"))).clicked() {
+            if ui.add(egui::Button::new(lang.tr("Cancel")).min_size(egui::vec2(64.0, 0.0))).clicked() {
                 *open = false;
             }
         });

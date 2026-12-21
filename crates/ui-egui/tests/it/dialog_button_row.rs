@@ -45,13 +45,13 @@ fn solver_options_buttons_sit_under_the_last_option() {
     h.state_mut().open_dialog("solver", json!({"optionsView": true}));
     h.run_steps(4);
     let last = h.get_by_label("Require Bounds on Variables").rect();
-    let ok = h.get_by_label("  OK  ").rect();
+    let ok = h.get_all_by_label("OK").last().expect("OK button").rect();
     let gap = ok.top() - last.bottom();
     assert!((0.0..40.0).contains(&gap), "OK is {gap} points under the last option");
     // The Solver Parameters' Solve button sits under its last row too.
     h.state_mut().open_dialog("solver", json!({}));
     h.run_steps(4);
-    let gap = |h: &egui_kittest::Harness<'_, SheetApp>| h.get_by_label("  Solve  ").rect().top() - h.get_by_label("Load/Save").rect().bottom();
+    let gap = |h: &egui_kittest::Harness<'_, SheetApp>| h.get_all_by_label("Solve").last().expect("Solve button").rect().top() - h.get_by_label("Load/Save").rect().bottom();
     let fresh = gap(&h);
     assert!((0.0..40.0).contains(&fresh), "Solve is {fresh} points under the last row");
     // It stays there when the form gets shorter again: Load/Save shown, then hidden.

@@ -818,13 +818,14 @@ fn a_file_step_cannot_write_to_a_target_changed_by_an_earlier_step() {
     let dir = std::env::temp_dir().join(format!("lantern_grid_macro_changed_target_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = crate::Session::new();
+    s.approval_policy = crate::macros::policy::ApprovalPolicy::HostOnly;
     s.new_workbook();
-    s.execute("range.setValues", json!({"range": "A1:B1", "values": [["Out", "Other"]]})).unwrap();
+    s.execute("range.setValues", json!({"range": "A1:B2", "values": [["Out", "Other"], [1, 2]]})).unwrap();
     s.execute(
         "macro.save",
         json!({
             "name": "MoveThenExport",
-            "inputs": [{"name": "Input", "header": true, "defaultRef": "A1:B1"}],
+            "inputs": [{"name": "Input", "header": true, "defaultRef": "A1:B2"}],
             "permissions": ["file.exportCsv"],
             "output": {"onConflict": "overwrite"},
             "steps": [

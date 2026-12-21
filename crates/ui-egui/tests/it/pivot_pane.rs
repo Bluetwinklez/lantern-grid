@@ -90,9 +90,10 @@ fn the_field_list_scrollbar_sits_at_the_pane_edge() {
             SheetApp::new(session, Default::default()),
         );
     h.run_steps(4);
-    let first = h.get_all_by_label("F1").last().expect("F1").rect();
+    let field = |h: &egui_kittest::Harness<'_, SheetApp>| h.get_all_by_label("F1").max_by(|a, b| a.rect().left().total_cmp(&b.rect().left())).expect("the field list names F1");
+    let first = field(&h).rect();
     // A floating scrollbar is drawn while the pointer is over its area.
-    h.get_all_by_label("F1").last().expect("F1").hover();
+    field(&h).hover();
     h.run_steps(3);
     let mut shapes = Vec::new();
     h.output().shapes.iter().for_each(|c| flatten(c.shape.clone(), &mut shapes));

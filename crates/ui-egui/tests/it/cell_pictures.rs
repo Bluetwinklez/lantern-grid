@@ -41,7 +41,7 @@ fn harness(services: Services) -> egui_kittest::Harness<'static, SheetApp> {
 }
 
 fn confirm(h: &mut egui_kittest::Harness<'static, SheetApp>) {
-    h.get_by_label("   OK   ").click();
+    h.get_all_by_label("OK").last().expect("OK button").click();
     h.run_steps(6);
 }
 
