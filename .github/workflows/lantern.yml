@@ -6,6 +6,11 @@ on:
   push:
     branches: [main]
     paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths:
+      - "crates/ui-egui/src/i18n/**"
+      - "xtask/**"
+      - ".github/workflows/lantern.yml"
   workflow_dispatch:
 
 permissions:
@@ -38,10 +43,15 @@ jobs:
         run: rustup update stable --no-self-update && rustup default stable
       - uses: Swatinem/rust-cache@v2
         with: { cache-on-failure: true }
+      - name: Check interface translation coverage
+        run: cargo run -p xtask --no-default-features -- i18n-report --check
+      - name: Test workspace tooling
+        run: cargo test -p xtask --no-default-features i18n_report
       - name: Test
         run: cargo test --workspace --exclude xtask --exclude lantern-grid-web --no-fail-fast -- --skip complex_numbers --skip a_launch_whose_check_fails_runs_nothing --skip what_a_policy_refuses --skip caret_after_typing_arabic_is_drawn_at_its_left_end
 
   package:
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 120
     steps:

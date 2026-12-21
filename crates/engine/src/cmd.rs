@@ -1663,7 +1663,7 @@ mod param_validation_tests {
         // The rejected command must not mutate A1 or dirty the workbook.
         let d = s.doc().unwrap();
         assert!(d.wb.sheet(0).unwrap().cell(CellRef::new(0, 0)).is_none());
-        assert!(!d.dirty);
+        assert!(!d.is_dirty());
 
         // Valid parameters and empty objects still succeed.
         s.execute("cell.set", json!({"cell": "D1", "input": "5"})).unwrap();
