@@ -70,6 +70,16 @@ fn header_double_click_fits_the_text_as_the_grid_draws_it() {
     // Let the installed-font scan finish and bind its faces first, so the cell's font can't
     // change between the AutoFit and the measurement below.
     lantern_grid_ui_egui::fonts::catalog();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !h.state().fonts_settled() {
+            assert!(std::time::Instant::now() < deadline, "workbook fonts did not settle");
+            h.step();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
     h.run_steps(6);
     let (pos, _) = edge(&h, false, 0);
     button(&mut h, pos, true);

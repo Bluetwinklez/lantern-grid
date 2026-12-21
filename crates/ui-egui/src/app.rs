@@ -72,6 +72,10 @@ impl SheetApp {
             perf: Perf::default(),
             fonts_ready: false,
             fonts_set: false,
+            fonts_painted: false,
+            fonts_refresh: true,
+            #[cfg(not(target_arch = "wasm32"))]
+            fonts_job: None,
             prepared_fonts: false,
             selection_stats: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -127,13 +131,13 @@ impl SheetApp {
     /// One-time context setup for the fonts and visuals needed to paint. The installed font
     /// catalog is started after the first paint; workbook fonts are bound once it is available.
     pub fn setup_context(ctx: &egui::Context, dark: bool) {
-        Self::setup_context_for_language(ctx, dark, i18n::Language::En);
+        lantern_ui::fonts::load(ctx, theme::startup_font_definitions());
+        theme::apply(ctx, dark);
     }
 
-    /// Sets up fonts and visuals for a specific persisted interface language.
-    pub fn setup_context_for_language(ctx: &egui::Context, dark: bool, language: i18n::Language) {
-        lantern_ui::fonts::load(ctx, theme::font_definitions_for_language(language));
-        theme::apply(ctx, dark);
+    /// Sets up the first paint. The app applies language-specific fallbacks after it has painted.
+    pub fn setup_context_for_language(ctx: &egui::Context, dark: bool, _language: i18n::Language) {
+        Self::setup_context(ctx, dark);
     }
 
     /// Per-frame logic (control channel, screenshots). Call before `ui`.
@@ -337,10 +341,14 @@ impl SheetApp {
             }
         }
         self.perf.last = now;
+        if !self.prepared_fonts && !self.fonts_painted {
+            self.fonts_painted = true;
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if !self.prepared_fonts {
             let ctx = ctx.clone();
-            crate::fonts::start_scan_with_notify(move || ctx.request_repaint());
+            crate::fonts::start_scan_with_notify(move || ctx.request_repaint_of(egui::ViewportId::ROOT));
         }
         // The step is applied only after a completed UI pass. A discarded or repeated pass of the
         // same frame must not offer it again (grid sizing calls `ui` more than once per frame);
@@ -470,6 +478,39 @@ mod lifecycle_tests {
     /// Returns raw input with a screen rect at the given size.
     fn raw_with_size(size: egui::Vec2) -> egui::RawInput {
         egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)), ..Default::default() }
+    }
+
+    #[test]
+    fn first_frame_loads_only_the_latin_set() {
+        let ctx = egui::Context::default();
+        crate::framework::install_headless(&ctx);
+        let mut app = app();
+        app.ui.language = i18n::Language::Ja;
+        SheetApp::setup_context_for_language(&ctx, app.ui.dark, app.ui.language);
+        let defaults = egui::FontDefinitions::default();
+        let latin_roles =
+            [theme::UI, theme::UI_BOLD, theme::CELL, theme::CELL_BOLD, theme::CELL_ITALIC, theme::CELL_BOLD_ITALIC, theme::SERIF, theme::MONO]
+                .map(|role| format!("sys-{role}"));
+        // Check both launcher setup and the app's startup gate in the first paintable pass.
+        for _ in 0..2 {
+            let _ = ui_pass(&ctx, egui::RawInput::default(), |ui| {
+                app.apply_font_state(ui.ctx());
+                ui.ctx().fonts(|view| {
+                    let definitions = view.definitions();
+                    for key in definitions.font_data.keys() {
+                        assert!(defaults.font_data.contains_key(key) || latin_roles.contains(key), "unexpected startup face: {key}");
+                    }
+                    for role in [theme::UI, theme::CELL, theme::MATH] {
+                        let chain = &definitions.families[&egui::FontFamily::Name(role.into())];
+                        assert!(!chain.is_empty());
+                        assert!(chain.iter().all(|key| definitions.font_data.contains_key(key)));
+                    }
+                });
+            });
+        }
+        assert!(app.fonts_ready);
+        #[cfg(not(target_arch = "wasm32"))]
+        assert!(app.fonts_job.is_none());
     }
 
     #[test]

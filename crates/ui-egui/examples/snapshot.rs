@@ -111,10 +111,19 @@ fn main() {
             eprintln!("{id}: {e}");
         }
     }
+    let mut fonts_installed = false;
     let mut harness =
         egui_kittest::Harness::builder().with_size(egui::vec2(size.0, size.1)).with_pixels_per_point(scale).with_max_steps(12).wgpu().build_ui_state(
             move |ui, app: &mut SheetApp| {
                 let ctx = ui.ctx().clone();
+                if !fonts_installed {
+                    let definitions = lantern_grid_ui_egui::theme::font_definitions_with(app.ui.language, &app.used_fonts());
+                    lantern_ui::fonts::load(&ctx, definitions);
+                    lantern_grid_ui_egui::theme::apply(&ctx, app.ui.dark);
+                    app.use_prepared_fonts();
+                    fonts_installed = true;
+                    return;
+                }
                 app.logic(&ctx);
                 app.ui(ui);
             },
@@ -158,8 +167,7 @@ fn main() {
                 app
             },
         );
-    // The workbook's installed fonts bind once the font scan is done; frames past the first few
-    // apply them, so the snapshot shows them as the app does.
+    // Let egui activate the prepared workbook faces and settle the layout before rendering.
     harness.run_steps(14);
     if let Some((key, range)) = refedit.as_deref().and_then(|r| r.split_once('=')) {
         let app = harness.state_mut();

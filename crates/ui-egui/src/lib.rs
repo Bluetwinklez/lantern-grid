@@ -316,6 +316,12 @@ pub struct SheetApp {
     pub perf: Perf,
     pub fonts_ready: bool,
     fonts_set: bool,
+    /// The first paint uses only the startup definitions.
+    fonts_painted: bool,
+    /// The full font set is needed for startup or a new Han order.
+    fonts_refresh: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    fonts_job: Option<(theme::HanOrder, app::background::Background<egui::FontDefinitions>)>,
     /// Test harness set: rebuilds use the deterministic pinned font set instead of the host scan.
     prepared_fonts: bool,
     /// Workbook font names last considered for binding. Active roles live in egui's definitions.
@@ -326,10 +332,10 @@ pub struct SheetApp {
     /// Set while a font-set change is pending activation: skip this frame's paint, like the
     /// startup `fonts_ready` gate (egui applies new definitions at the next pass).
     fonts_rebind: bool,
-    /// Set when workbook fonts were loaded without gating `ui`: clear `chart_cache` on the next
+    /// Set when full fonts were queued without gating `ui`: clear `chart_cache` on the next
     /// frame once egui has activated the new definitions.
     fonts_chart_cache_dirty: bool,
-    /// Han face order the installed fonts were built with; a language switch rebuilds the fonts
+    /// Last requested Han face order; a language switch rebuilds the fonts
     /// only when it changes this (see `theme::HanOrder`).
     fonts_han: Option<theme::HanOrder>,
     effective_dark: bool,

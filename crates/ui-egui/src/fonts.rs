@@ -24,6 +24,8 @@ const MAX_FONT_FILE: u64 = 64 << 20;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn read_font(path: &std::path::Path) -> Option<Vec<u8>> {
     use std::io::Read as _;
+    #[cfg(test)]
+    READ_ATTEMPTS.with(|count| count.set(count.get() + 1));
     let file = std::fs::File::open(path).ok()?;
     if file.metadata().ok()?.len() > MAX_FONT_FILE {
         return None;
@@ -33,9 +35,43 @@ pub(crate) fn read_font(path: &std::path::Path) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= MAX_FONT_FILE).then_some(bytes)
 }
 
-#[cfg(target_arch = "wasm32")]
-pub(crate) fn read_font(_path: &std::path::Path) -> Option<Vec<u8>> {
-    None
+#[cfg(all(test, not(target_arch = "wasm32")))]
+thread_local! {
+    static READ_ATTEMPTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Share successful loads between role fonts, script fallbacks and workbook bindings. A collection
+/// shares one blob for all its faces, but each requested index must be valid.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn font_file(path: &std::path::Path, index: u32) -> Option<egui::epaint::text::Blob> {
+    use egui::epaint::text::Blob;
+    static FILES: std::sync::Mutex<std::collections::BTreeMap<PathBuf, Blob>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+    let mut files = FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(blob) = files.get(path) {
+        let bytes: &[u8] = (**blob).as_ref();
+        return crate::theme::font_parses(bytes, index).then(|| blob.clone());
+    }
+    let bytes = read_font(path)?;
+    if !crate::theme::font_parses(&bytes, index) {
+        log::warn!("skipping font {} (face {index}): not a font file egui can read", path.display());
+        return None;
+    }
+    let blob: Blob = std::sync::Arc::new(bytes);
+    files.insert(path.to_path_buf(), blob.clone());
+    Some(blob)
+}
+
+fn face_data(face: &Face) -> Option<egui::FontData> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let blob = font_file(&face.path, face.index)?;
+        Some(egui::FontData::from_blob(blob, face.index))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = face;
+        None
+    }
 }
 
 /// A face keeps at most this many family names, so a hostile `name` table can't grow the catalog.
@@ -363,9 +399,7 @@ pub fn bind_faces(fonts: &mut egui::FontDefinitions, family: &str, faces: &[Face
                 continue;
             }
             if !fonts.font_data.contains_key(&key) {
-                let Some(bytes) = read_font(&face.path) else { continue };
-                let mut fd = egui::FontData::from_owned(bytes);
-                fd.index = face.index;
+                let Some(fd) = face_data(face) else { continue };
                 fonts.font_data.insert(key.clone(), std::sync::Arc::new(fd));
             }
             chain.push(key);
@@ -507,6 +541,25 @@ mod tests {
         std::fs::File::create(&face.path).expect("sparse file").set_len(MAX_FONT_FILE + 1).expect("oversized file");
         assert!(read_font(&face.path).is_none(), "an oversized font is not read");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn second_bind_reads_no_file() {
+        let path = std::env::temp_dir().join(format!("lantern-grid-fonts-rebind-{}.ttf", std::process::id()));
+        std::fs::write(&path, epaint_default_fonts::UBUNTU_LIGHT).expect("write fixture");
+        let face = Face { family: "Rebind Fixture".into(), names: vec![], path, index: 0, weight: 400.0, italic: false };
+        let mut first = egui::FontDefinitions::default();
+        let mut second = egui::FontDefinitions::default();
+        let reads_before = READ_ATTEMPTS.with(std::cell::Cell::get);
+        assert_eq!(bind_faces(&mut first, &face.family, std::slice::from_ref(&face)).len(), 4);
+        let reads_after_first = READ_ATTEMPTS.with(std::cell::Cell::get);
+        assert_eq!(reads_after_first, reads_before + 1);
+        std::fs::remove_file(&face.path).expect("remove fixture");
+        assert_eq!(bind_faces(&mut second, &face.family, std::slice::from_ref(&face)).len(), 4);
+        assert_eq!(READ_ATTEMPTS.with(std::cell::Cell::get), reads_after_first);
+        let key = face_key(&face);
+        assert_eq!(first.font_data[&key].bytes().as_ptr(), second.font_data[&key].bytes().as_ptr());
     }
 
     #[test]

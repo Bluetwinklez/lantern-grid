@@ -17,8 +17,6 @@
 
 use std::sync::Arc;
 
-#[cfg(not(target_arch = "wasm32"))]
-use egui::epaint::text::Blob;
 use egui::{Color32, FontData, FontDefinitions, FontFamily, FontId, Stroke, Visuals};
 
 mod font_fallback;
@@ -32,7 +30,10 @@ use font_fallback::{
 };
 #[cfg(all(test, unix, not(target_os = "macos")))]
 use font_fallback::{covers_arabic, fontconfig_arabic, parse_fc_match};
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub(crate) use font_setup::font_parses;
 use font_setup::pick;
+pub(crate) use font_setup::startup_font_definitions;
 pub use font_setup::{
     CELL, CELL_BOLD, CELL_BOLD_ITALIC, CELL_ITALIC, LanternFont, HanOrder, MATH, MATH_BOLD, MATH_ITALIC, MONO, SERIF, UI, UI_BOLD, available_text,
     cell_family, cell_text_width, chinese_font_loaded, lantern_font_scripts, lantern_fonts_cover, lantern_fonts_loaded, lantern_fonts_required,
@@ -41,7 +42,7 @@ pub use font_setup::{
 #[cfg(test)]
 use font_setup::{candidates, lantern_font_faces, font_definitions_impl, try_load};
 #[cfg(test)]
-pub(crate) use font_setup::{drop_unparseable_fonts, font_parses};
+pub(crate) use font_setup::drop_unparseable_fonts;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tokens {

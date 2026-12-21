@@ -3,10 +3,9 @@ use super::{SheetApp, theme};
 use crate::fonts;
 
 impl SheetApp {
-    /// Test-harness setup: mark a deterministic font set (see
-    /// [`theme::pinned_font_definitions`]) as already installed, so the first `logic` pass neither
-    /// starts the host font scan nor replaces the harness's pinned set. Production uses
-    /// [`Self::setup_context`] instead.
+    /// Mark caller-supplied definitions as already installed. The test harness supplies
+    /// [`theme::pinned_font_definitions`] and snapshots prepare their workbook faces upfront.
+    /// Production uses [`Self::setup_context`] and binds the remaining faces after the first paint.
     #[doc(hidden)]
     pub fn use_prepared_fonts(&mut self) {
         self.prepared_fonts = true;
@@ -14,9 +13,26 @@ impl SheetApp {
         self.fonts_set = true;
         self.fonts_rebind = false;
         self.fonts_chart_cache_dirty = false;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.fonts_job = None;
+        }
         self.fonts_han = Some(theme::HanOrder::of(self.ui.language));
         self.fonts_bound = self.used_fonts();
         self.fonts_seen = self.fonts_key();
+    }
+
+    /// Whether the native font scan and binding have settled for this workbook state.
+    #[doc(hidden)]
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn fonts_settled(&self) -> bool {
+        self.fonts_ready
+            && self.fonts_painted
+            && !self.fonts_refresh
+            && self.fonts_job.is_none()
+            && !self.fonts_chart_cache_dirty
+            && fonts::scan_done()
+            && self.fonts_seen == self.fonts_key()
     }
 
     /// The font names the open workbooks use: every style's font plus the theme's heading/body
@@ -51,8 +67,7 @@ impl SheetApp {
         self.session.text_width = Some(std::sync::Arc::new(move |text, font, exact| theme::cell_text_width(&ctx, text, font, exact)));
     }
 
-    /// Applies the font gates: a language Han-order change, startup/prepared fonts and workbook
-    /// font binding. Every branch keeps its one-frame paint gate.
+    /// Advances startup, language changes and workbook font binding.
     pub(super) fn apply_font_state(&mut self, ctx: &egui::Context) {
         // A pending synthetic step owns the next real `ui` pass: `ui` returns at the font gate
         // before it handles input, so a font change requested now would consume the step without
@@ -70,57 +85,91 @@ impl SheetApp {
             self.chart_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
         } else {
             if self.fonts_chart_cache_dirty {
-                // Workbook fonts loaded on the previous frame are active now.
+                // The full definitions queued on the previous frame are active now.
                 self.fonts_chart_cache_dirty = false;
                 self.chart_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
             }
-            if !defer_font_change && !self.prepared_fonts && fonts::scan_done() {
-                self.rebind_workbook_fonts(ctx);
+            if !defer_font_change && !self.prepared_fonts && self.fonts_painted {
+                self.refresh_fonts(ctx);
             }
         }
     }
 
-    /// Applies the pending font set. New fonts apply from the next frame on: paint nothing until
-    /// then. Startup always proceeds: without it a queued step would be re-offered forever.
+    /// Installs the startup roles and keeps the one-frame gate on Han-order changes. Until the
+    /// full definitions are ready, a language change keeps drawing with the active fonts.
     fn start_font_setup(&mut self, ctx: &egui::Context) {
         if self.fonts_set {
             self.fonts_ready = true;
-            // The new set is active now: chart text was measured with the old one.
-            self.chart_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+            if self.prepared_fonts || !self.fonts_painted {
+                self.chart_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+            }
+            if self.fonts_painted && !self.prepared_fonts {
+                // The next logic pass can start the full font job.
+                ctx.request_repaint();
+            }
             return;
         }
         if self.prepared_fonts {
             lantern_ui::fonts::load(ctx, theme::pinned_font_definitions());
             theme::apply(ctx, self.ui.dark);
-        } else {
+        } else if self.fonts_han.is_none() {
             SheetApp::setup_context_for_language(ctx, self.ui.dark, self.ui.language);
         }
         self.fonts_set = true;
-        // The rebuilt set has no workbook fonts yet: bind them again once it is active.
-        self.fonts_bound.clear();
-        self.fonts_seen = (0, 0);
-        self.fonts_chart_cache_dirty = false;
+        self.fonts_refresh = true;
         self.fonts_han = Some(theme::HanOrder::of(self.ui.language));
         ctx.request_repaint();
     }
 
-    /// Binds the workbook's installed fonts once the background scan has finished, only when an
-    /// open workbook changed. Because `self.fonts_ready` is already true, this frame can still
-    /// paint and handle input with the active font set (`theme::cell_family` resolves against the
-    /// active definitions) while egui activates the new definitions on the next pass; skipping
-    /// `ui` here would drop pointer/key input arriving in the same frame as scan completion.
-    fn rebind_workbook_fonts(&mut self, ctx: &egui::Context) {
-        let seen = self.fonts_key();
-        if seen == self.fonts_seen {
+    /// Prepares the complete set for the current Han order and workbook fonts. The native worker
+    /// owns file I/O and parsing. The web build only has embedded faces and defers them past paint.
+    fn refresh_fonts(&mut self, ctx: &egui::Context) {
+        let language = self.ui.language;
+        #[cfg(not(target_arch = "wasm32"))]
+        let han = theme::HanOrder::of(language);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some((requested_han, job)) = &self.fonts_job {
+            let Some(result) = job.poll(ctx) else { return };
+            let current = *requested_han == han;
+            self.fonts_job = None;
+            match result {
+                Ok(definitions) if current => self.install_full_fonts(ctx, definitions),
+                Ok(_) => {}
+                Err(err) => log::warn!("font setup failed: {err}"),
+            }
+        }
+        let mut refresh = std::mem::take(&mut self.fonts_refresh);
+        if fonts::scan_done() {
+            let seen = self.fonts_key();
+            if seen != self.fonts_seen {
+                let used = self.used_fonts();
+                self.fonts_seen = seen;
+                refresh |= used != self.fonts_bound;
+                self.fonts_bound = used;
+            }
+        }
+        if !refresh {
             return;
         }
-        let used = self.used_fonts();
-        self.fonts_seen = seen;
-        if used == self.fonts_bound {
-            return;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let used = self.fonts_bound.clone();
+            match super::background::Background::start("grid-fonts", move || theme::font_definitions_with(language, &used)) {
+                Ok(job) => {
+                    self.fonts_job = Some((han, job));
+                    // The next poll registers the worker's repaint callback.
+                    ctx.request_repaint();
+                }
+                Err(err) => log::warn!("could not start font setup: {err}"),
+            }
         }
-        lantern_ui::fonts::load(ctx, theme::font_definitions_with(self.ui.language, &used));
-        self.fonts_bound = used;
+        #[cfg(target_arch = "wasm32")]
+        self.install_full_fonts(ctx, theme::font_definitions_for_language(language));
+    }
+
+    /// Keep handling input with the active definitions until egui activates the new set.
+    fn install_full_fonts(&mut self, ctx: &egui::Context, definitions: egui::FontDefinitions) {
+        lantern_ui::fonts::load(ctx, definitions);
         self.fonts_chart_cache_dirty = true;
         ctx.request_repaint();
     }

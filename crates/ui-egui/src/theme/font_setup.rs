@@ -1,6 +1,4 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
-#[cfg(not(target_arch = "wasm32"))]
-use super::Blob;
 use super::font_fallback::{load_fallback, load_preferred_arabic};
 use super::{Arc, Color32, FontData, FontDefinitions, FontFamily, FontId};
 
@@ -148,34 +146,11 @@ pub(crate) fn font_parses(bytes: &[u8], index: u32) -> bool {
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn try_load(paths: &[(&str, u32)]) -> Option<FontData> {
     for (p, index) in paths {
-        if let Some(blob) = font_file(p, *index) {
+        if let Some(blob) = crate::fonts::font_file(std::path::Path::new(p), *index) {
             return Some(FontData::from_blob(blob, *index));
         }
     }
     None
-}
-
-/// The interface and script fallback font files, each read once per run and kept as a shared
-/// `Blob` for the rest of it. egui shares the blob instead of copying the file into its text
-/// engine, because every one of these files is loaded by every font rebuild for as long as the
-/// app runs. Only a file that parses is kept: a missing or broken one is looked for again next
-/// time.
-#[cfg(not(target_arch = "wasm32"))]
-fn font_file(path: &str, index: u32) -> Option<Blob> {
-    static FILES: std::sync::Mutex<std::collections::BTreeMap<String, Blob>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
-    let mut files = FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(blob) = files.get(path) {
-        let bytes: &[u8] = (**blob).as_ref();
-        return font_parses(bytes, index).then(|| std::sync::Arc::clone(blob));
-    }
-    let bytes = crate::fonts::read_font(std::path::Path::new(path))?;
-    if !font_parses(&bytes, index) {
-        log::warn!("skipping font {path} (face {index}): not a font file egui can read");
-        return None;
-    }
-    let blob: Blob = std::sync::Arc::new(bytes);
-    files.insert(path.to_string(), blob.clone());
-    Some(blob)
 }
 
 /// Last line of defence before [`FontDefinitions`] reach egui: drops every face epaint could not
@@ -495,27 +470,44 @@ pub fn font_definitions_with(language: crate::i18n::Language, used: &[String]) -
     font_definitions_impl(language, installed.collect(), true)
 }
 
+/// The first frame needs the basic Latin roles. Script, maths and installed workbook faces are
+/// added after that frame. Even deferred roles have a bundled chain so widgets can draw at once.
+pub(crate) fn startup_font_definitions() -> FontDefinitions {
+    static STARTUP: std::sync::OnceLock<FontDefinitions> = std::sync::OnceLock::new();
+    STARTUP.get_or_init(|| build_font_definitions(HanOrder::Chinese, Vec::new(), true, false)).clone()
+}
+
 /// Builds the role font chains, script fallbacks, installed workbook fonts and optional lantern-font faces, then drops unparseable data.
 pub(super) fn font_definitions_impl(
     language: crate::i18n::Language,
     installed: Vec<(String, Vec<crate::fonts::Face>)>,
     system: bool,
 ) -> FontDefinitions {
+    build_font_definitions(HanOrder::of(language), installed, system, true)
+}
+
+fn build_font_definitions(
+    han: HanOrder,
+    installed: Vec<(String, Vec<crate::fonts::Face>)>,
+    system: bool,
+    with_fallbacks: bool,
+) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let base_prop: Vec<String> = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let base_mono: Vec<String> = fonts.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
     // The non-Latin fallback faces have to sit at the end of each chain: a Latin font owns Latin,
     // and epaint picks the first face that has the glyph, so they only catch their own scripts.
-    let fallback = if system {
+    let fallback = if system && with_fallbacks {
         let mut fallback = load_preferred_arabic(&mut fonts);
-        fallback.extend(load_fallback(&mut fonts, HanOrder::of(language)));
+        fallback.extend(load_fallback(&mut fonts, han));
         fallback
     } else {
         Vec::new()
     };
     let hack = fonts.font_data.contains_key(HACK).then_some(HACK);
     for role in [UI, UI_BOLD, CELL, CELL_BOLD, CELL_ITALIC, CELL_BOLD_ITALIC, SERIF, MONO, MATH, MATH_ITALIC, MATH_BOLD] {
-        let chain = build_role_chain(&mut fonts, role, &base_prop, &base_mono, &fallback, hack, system);
+        let load_role = system && (with_fallbacks || !matches!(role, MATH | MATH_ITALIC | MATH_BOLD));
+        let chain = build_role_chain(&mut fonts, role, &base_prop, &base_mono, &fallback, hack, load_role);
         fonts.families.insert(FontFamily::Name(role.into()), chain);
     }
     // Interface text (formula bar, name box, dialogs) falls back to the cell font before the
@@ -541,7 +533,9 @@ pub(super) fn font_definitions_impl(
     // symbols the host image lacks (Japanese, Korean, Thai, Arabic, Georgian and the UI symbols).
     // Chinese comes from the native-only OFL LXGW face when embedded; a system Han face still
     // leads, and the barred Noto CJK collection never enters.
-    append_lantern_faces(&mut fonts);
+    if with_fallbacks {
+        append_lantern_faces(&mut fonts);
+    }
     drop_unparseable_fonts(&mut fonts);
     fonts
 }
@@ -558,10 +552,14 @@ fn build_role_chain(
     hack: Option<&str>,
     system: bool,
 ) -> Vec<String> {
-    let paths = candidates(role);
-    let refs: Vec<(&str, u32)> = paths.iter().map(|(p, i)| (p.as_str(), *i)).collect();
     let mut chain: Vec<String> = Vec::new();
-    let loaded = if system { try_load(&refs) } else { None };
+    let loaded = if system {
+        let paths = candidates(role);
+        let refs: Vec<(&str, u32)> = paths.iter().map(|(p, i)| (p.as_str(), *i)).collect();
+        try_load(&refs)
+    } else {
+        None
+    };
     if let Some(mut fd) = loaded {
         // Helvetica Neue Bold's own TrueType hints close Cyrillic е into ө at 13 pt on a Retina
         // screen (#1184). Core Text never runs them, so this draws it the way macOS does.
