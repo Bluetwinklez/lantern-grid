@@ -1,12 +1,11 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! `cargo xtask i18n-report`: the interface strings each language doesn't translate yet, read from
-//! the catalogs in `crates/ui-egui/src/i18n/`. A string a catalog lacks shows in English, so the
-//! report always succeeds; `cargo xtask ci` runs it first so the list shows in the gate log.
+//! the catalogs in `crates/ui-egui/src/i18n/`. A string a catalog lacks shows in English.
+//! With `--check`, the report also fails if any catalog drops below its minimum key count.
 //!
-//! The reference set is every key any catalog translates. A catalog is a source file with a
-//! `fn translate`; its keys are the string literals that start a match arm (`"key" => …`) or open a
-//! table row (`("key", …)`). With the `engine` feature it also lists function help rows keyed by
-//! English the function catalog no longer has: those show the English help.
+//! The reference set is every key any catalog translates. Catalog keys are the string literals
+//! that start a match arm (`"key" => …`) or open a table row (`("key", …)`). With the `engine`
+//! feature the report also lists function help rows whose key is absent from the function catalog.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -15,12 +14,41 @@ use std::path::Path;
 /// Missing keys listed per language; the rest are counted.
 const LIST_CAP: usize = 50;
 
-pub fn run(root: &Path) -> Result<(), String> {
+/// Minimum distinct interface keys per catalog, excluding function help. English is the source
+/// language and has no catalog. Revisit the affected minimum when intentionally removing keys.
+const CATALOG_FLOORS: &[(&str, usize)] = &[
+    ("cs", 1460),
+    ("de", 1460),
+    ("el", 1170),
+    ("es", 1460),
+    ("fr", 1460),
+    ("it", 1171),
+    ("ja", 1310),
+    ("ko", 1460),
+    ("nl", 1460),
+    ("pl", 1170),
+    ("pt", 1181),
+    ("ro", 1215),
+    ("ru", 1209),
+    ("sr", 1460),
+    ("tr", 1460),
+    ("uk", 1170),
+    ("vi", 1358),
+    ("zh", 1460),
+];
+
+pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
+    let check = match args {
+        [] => false,
+        ["--check"] => true,
+        _ => return Err("usage: i18n-report [--check]".into()),
+    };
     let dir = root.join("crates/ui-egui/src/i18n");
     let mut catalogs = BTreeMap::new();
     let mut help = BTreeMap::new();
     let entries = match std::fs::read_dir(&dir) {
         Ok(entries) => entries,
+        Err(e) if check => return Err(format!("i18n-report: can't read {}: {e}", dir.display())),
         Err(e) => {
             println!("i18n-report: can't read {}: {e}", dir.display());
             return Ok(());
@@ -35,13 +63,28 @@ pub fn run(root: &Path) -> Result<(), String> {
         let Ok(source) = std::fs::read_to_string(&path) else { continue };
         if let Some(language) = stem.strip_suffix("_functions") {
             help.insert(language.to_owned(), catalog_keys(&source));
-        } else if source.contains("fn translate(") {
+        } else if source.contains("fn translate(") || source.contains("ukrainian_catalog! {") {
             catalogs.insert(stem, catalog_keys(&source));
         }
     }
     print!("{}", render(&catalogs));
     print!("{}", function_help(&help));
-    Ok(())
+    if check { check_floors(&catalogs, CATALOG_FLOORS) } else { Ok(()) }
+}
+
+fn check_floors(catalogs: &BTreeMap<String, BTreeSet<String>>, floors: &[(&str, usize)]) -> Result<(), String> {
+    let mut failures = Vec::new();
+    for &(language, minimum) in floors {
+        let count = catalogs.get(language).map_or(0, BTreeSet::len);
+        if count < minimum {
+            failures.push(format!("{language}: {count} of {minimum} required keys"));
+        }
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("i18n-report: catalog coverage below minimum\n  {}", failures.join("\n  ")))
+    }
 }
 
 /// Per language: how many reference keys it lacks, then the first [`LIST_CAP`] of them.
@@ -192,6 +235,24 @@ fn literals(source: &str) -> Vec<(String, usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn i18n_report_check_fails_under_the_floor() {
+        let floors = [("de", 2), ("fr", 2), ("uk", 2)];
+        let mut catalogs = BTreeMap::from([
+            ("de".to_owned(), catalog_keys(r#""Save" => "Speichern", "Open" => "Öffnen", "Close" => "Schließen","#)),
+            ("fr".to_owned(), catalog_keys(r#""Save" => "Enregistrer", "Save" => "Sauvegarder","#)),
+        ]);
+
+        let error = check_floors(&catalogs, &floors).unwrap_err();
+        assert!(error.contains("fr: 1 of 2 required keys"), "{error}");
+        assert!(error.contains("uk: 0 of 2 required keys"), "{error}");
+        assert!(!error.contains("de:"), "{error}");
+
+        catalogs.get_mut("fr").unwrap().insert("Open".to_owned());
+        catalogs.insert("uk".to_owned(), catalog_keys(r#""Save" => "Зберегти", "Open" => "Відкрити","#));
+        assert_eq!(check_floors(&catalogs, &floors), Ok(()));
+    }
 
     #[test]
     fn reads_match_arms_and_table_rows_and_lists_what_each_catalog_lacks() {

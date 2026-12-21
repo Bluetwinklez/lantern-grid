@@ -132,8 +132,9 @@ language (none so far) and of localized function names.
 
 1. Extend the catalog from the ribbon to every user-visible string (dialogs, menus, task panes,
    status and error messages, command labels, function descriptions). A string a catalog lacks
-   shows in English and never fails a check: `cargo xtask i18n-report` lists the missing strings
-   per language, and `cargo xtask ci` runs it first. Language switching and the system-language default already exist (#31).
+   shows in English. `cargo xtask i18n-report` lists the missing strings per language.
+   CI runs `i18n-report --check`, which enforces the minimum distinct interface key count per
+   catalog set in `xtask/src/i18n_report.rs`. Language switching and the system-language default already exist (#31).
 2. Locale-aware formulas: localized function-name tables and separators at the formula-bar
    boundary only (files keep en-US invariant names), locale number and date formats, list
    separators in CSV.

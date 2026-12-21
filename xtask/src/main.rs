@@ -24,12 +24,13 @@ const USAGE: &str = "\
 usage: cargo xtask <command>
 
 commands:
-  ci              i18n-report, fmt --check, clippy -D warnings, test, doctest, assets, layers, wasm,
+  ci              i18n-report --check, fmt --check, clippy -D warnings, test, doctest, assets, layers, wasm,
                   parity --check, keytips --check (stops at the first failure; the parity check runs
                   only if docs/parity-checklist.md exists)
   test            workspace tests (cargo nextest when installed, else cargo test), then doctests
   assets          check that every icon/image/font/sample file is attributed in ATTRIBUTION.md
-  i18n-report     list the interface strings each language doesn't translate yet (always passes)
+  i18n-report [--check]
+                  list untranslated interface strings (--check: enforce the minimum per catalog)
   layers          enforce the crate dependency layering (AGENTS.md \"Layering\")
   wasm            cargo check --target wasm32-unknown-unknown for the L0-L5 crates (+ lantern-grid-web), one call
   parity [--check] [--out PATH]
@@ -51,7 +52,7 @@ fn main() -> ExitCode {
     let rest: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
     let result = match args.first().map(String::as_str) {
         Some("assets") => assets::run(&root()),
-        Some("i18n-report") => i18n_report::run(&root()),
+        Some("i18n-report") => i18n_report::run(&root(), &rest),
         Some("layers") => cmd_layers(),
         Some("wasm") => cmd_wasm(),
         Some("test") => cmd_test().and_then(|()| cmd_doctest()),
@@ -203,8 +204,7 @@ fn cmd_doctest() -> Result<(), String> {
 fn cmd_ci() -> Result<(), String> {
     type Step = (&'static str, Box<dyn Fn() -> Result<(), String>>);
     let steps: Vec<Step> = vec![
-        // Missing translations never fail the gate; the list goes first so every log shows it.
-        ("i18n-report", Box::new(|| i18n_report::run(&root()))),
+        ("i18n-report --check", Box::new(|| i18n_report::run(&root(), &["--check"]))),
         (
             "fmt",
             Box::new(|| {
