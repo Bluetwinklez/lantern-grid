@@ -1123,16 +1123,35 @@ pub fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
     write_file_checked(path, bytes, || Ok(())).map(|_| ())
 }
 
+/// Creates the temporary file a save of `path` writes first, beside it so the rename stays on one
+/// file system: `<path>.<8 hex digits>.sctmp`. A name of its own per save means that a file left
+/// by a crash, or another window saving the same workbook, doesn't block this one. `opts` creates
+/// exclusively: a file or link already at the name is never opened, only passed over.
+#[cfg(not(target_arch = "wasm32"))]
+fn create_temp_beside(path: &str, opts: &std::fs::OpenOptions) -> std::io::Result<(std::fs::File, String)> {
+    use std::hash::BuildHasher;
+    let mut attempt = 0u32;
+    loop {
+        // `RandomState` is seeded by the system, so the name can't be guessed and planted.
+        let tag = std::collections::hash_map::RandomState::new().hash_one((std::process::id(), attempt)) as u32;
+        let tmp = format!("{path}.{tag:08x}.sctmp");
+        match opts.open(&tmp) {
+            Ok(f) => return Ok((f, tmp)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 16 => attempt += 1,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn write_file_checked(path: &str, bytes: &[u8], check: impl FnOnce() -> Result<()>) -> Result<Option<std::time::SystemTime>> {
     use std::io::Write;
     script_sandbox_check(path)?;
     // Write to a temporary file, then rename: a crash never leaves a half-written workbook.
     // The temporary file is created exclusively, so an existing file or symlink at that
-    // path (planted by another local user) makes the save fail instead of truncating the
+    // path (planted by another local user) is passed over instead of truncating the
     // link's target; and it inherits the destination's access restrictions, so saving a
     // private workbook doesn't widen who can read it.
-    let tmp = format!("{path}.sctmp");
     let prior_meta = std::fs::metadata(path).ok();
     let prior = prior_meta.as_ref().map(std::fs::Metadata::permissions);
     let mut opts = std::fs::OpenOptions::new();
@@ -1151,9 +1170,8 @@ pub(crate) fn write_file_checked(path: &str, bytes: &[u8], check: impl FnOnce() 
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o644);
     }
-    // A temporary file that is already there is not ours (another save of the same workbook may
-    // be writing it): the save fails and leaves it alone. Only a file this call created is removed.
-    let mut f = opts.open(&tmp).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    // Only this file, which this call created, is ever removed below.
+    let (mut f, tmp) = create_temp_beside(path, &opts).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     // The replacement belongs to the saving user's primary group: restore the old file's group and
     // then its mode. When the group can't be restored its access is dropped rather than handed to a
     // different group; failing to read that back is a failed save.

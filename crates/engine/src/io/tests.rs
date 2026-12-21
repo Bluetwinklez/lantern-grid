@@ -22,9 +22,9 @@ fn copied(wb: &Workbook, range: &str) -> String {
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(unix)]
 #[test]
-fn save_fails_upfront_when_the_temp_name_is_taken() {
-    // Another local user who can write the directory must not be able to point the
-    // save's predictable temporary name at their own file: creation is exclusive.
+fn a_link_planted_at_a_temporary_name_is_never_written_through() {
+    // Another local user who can write the directory must not be able to point a save's
+    // temporary name at their own file: names are unique, and creation is exclusive.
     let dir = std::env::temp_dir().join(format!("lantern-grid-fs-safety-temp-name-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -32,9 +32,14 @@ fn save_fails_upfront_when_the_temp_name_is_taken() {
     std::fs::write(&victim, b"original").unwrap();
     let dest = dir.join("book.xlsx");
     std::os::unix::fs::symlink(&victim, dir.join("book.xlsx.sctmp")).unwrap();
-    let err = write_file(dest.to_str().unwrap(), b"new").unwrap_err();
+    write_file(dest.to_str().unwrap(), b"new").unwrap();
     assert_eq!(std::fs::read(&victim).unwrap(), b"original");
-    assert!(!dir.join("book.xlsx").exists(), "{err}");
+    assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+    assert!(!std::fs::symlink_metadata(&dest).unwrap().file_type().is_symlink());
+    // The name itself, taken: exclusive creation fails rather than following the link.
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    assert_eq!(opts.open(dir.join("book.xlsx.sctmp")).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -59,7 +64,7 @@ fn save_keeps_the_destination_access_restrictions() {
         write_file(dest.to_str().unwrap(), b"v3").unwrap();
         assert_eq!(std::fs::metadata(&dest).unwrap().permissions().mode() & 0o777, old);
     }
-    assert!(!dir.join("private.xlsx.sctmp").exists());
+    assert_eq!(temporary_files(&dir), 0);
     // And a brand-new file is created with the restrictive, not permissive, default.
     let fresh = dir.join("new.xlsx");
     write_file(fresh.to_str().unwrap(), b"v").unwrap();
@@ -353,8 +358,14 @@ fn csv_and_text_open_read_day_first_dates_and_report_a_guessed_order() {
     assert!(warnings.iter().any(|w| w.contains("column A") && w.contains("ambiguous")), "{warnings:?}");
 }
 
+/// How many saves' temporary files are in `dir`.
+#[cfg(not(target_arch = "wasm32"))]
+fn temporary_files(dir: &std::path::Path) -> usize {
+    std::fs::read_dir(dir).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".sctmp")).count()
+}
+
 /// A save that can't be put in place (here a folder already has the workbook's name, as
-/// with a file another app holds locked) fails without leaving `<name>.sctmp` behind.
+/// with a file another app holds locked) fails without leaving a temporary file behind.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn failed_save_leaves_no_temporary_file() {
@@ -364,17 +375,17 @@ fn failed_save_leaves_no_temporary_file() {
     let blocked = dir.join("Book1.xlsx");
     std::fs::create_dir(&blocked).unwrap();
     assert!(write_file(blocked.to_str().unwrap(), b"workbook").is_err());
-    assert!(!dir.join("Book1.xlsx.sctmp").exists(), "the temporary file is removed");
+    assert_eq!(temporary_files(&dir), 0, "the temporary file is removed");
     // An ordinary save still works and leaves only the workbook.
     let ok = dir.join("Book2.xlsx");
     write_file(ok.to_str().unwrap(), b"workbook").unwrap();
     assert_eq!(std::fs::read(&ok).unwrap(), b"workbook");
-    assert!(!dir.join("Book2.xlsx.sctmp").exists());
+    assert_eq!(temporary_files(&dir), 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A save that finds the temporary name taken (another save of the same workbook in flight) fails
-/// and leaves that file alone: only a temporary file the save created is removed.
+/// Another save's temporary file (one in flight, or left by a crash) neither blocks a save nor is
+/// touched by it: every save has a temporary name of its own and removes only that file.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn a_save_leaves_another_saves_temporary_file_alone() {
@@ -384,9 +395,16 @@ fn a_save_leaves_another_saves_temporary_file_alone() {
     let dest = dir.join("Book.xlsx");
     let other = dir.join("Book.xlsx.sctmp");
     std::fs::write(&other, b"another save in flight").unwrap();
-    assert!(write_file(dest.to_str().unwrap(), b"workbook").is_err());
+    write_file(dest.to_str().unwrap(), b"workbook").unwrap();
     assert_eq!(std::fs::read(&other).unwrap(), b"another save in flight", "the other save's file is kept");
-    assert!(!dest.exists());
+    assert_eq!(std::fs::read(&dest).unwrap(), b"workbook");
+    assert_eq!(temporary_files(&dir), 1, "only the other save's file is left");
+    // Two saves at once get two names.
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    let (_a, first) = create_temp_beside(dest.to_str().unwrap(), &opts).unwrap();
+    let (_b, second) = create_temp_beside(dest.to_str().unwrap(), &opts).unwrap();
+    assert_ne!(first, second);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -404,7 +422,7 @@ fn save_writes_exact_bytes_and_fails_cleanly_without_a_folder() {
     let bytes: Vec<u8> = (0..=255u8).cycle().take(100_000).collect();
     write_file(dest.to_str().unwrap(), &bytes).unwrap();
     assert_eq!(std::fs::read(&dest).unwrap(), bytes);
-    assert!(!dir.join("Book.xlsx.sctmp").exists());
+    assert_eq!(temporary_files(&dir), 0);
     let missing = dir.join("no-such-folder").join("Book.xlsx");
     assert!(write_file(missing.to_str().unwrap(), b"x").is_err());
     assert!(!dir.join("no-such-folder").exists());
