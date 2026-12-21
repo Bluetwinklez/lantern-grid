@@ -448,6 +448,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "More Functions" => "Περισσότερες συναρτήσεις",
         "Page Layout|Orientation" => "Προσανατολισμός σελίδας",
         "Display theme" => "Θέμα εμφάνισης",
+        "High Contrast" => "Υψηλή αντίθεση",
         "System" => "Σύστημα",
         "Light" => "Φωτεινό",
         "Dark" => "Σκοτεινό",

@@ -320,6 +320,7 @@ pub fn handle(app: &mut SheetApp, ctx: &egui::Context, method: &str, p: &Json) -
             if let Some(v) = p.get("dark").and_then(Json::as_bool) {
                 app.ui.dark = v;
                 app.ui.system_theme = false;
+                app.ui.high_contrast = false;
             }
             if let Some(v) = p.get("formulaBar").and_then(Json::as_bool) {
                 let _ = app.run("view.formulaBar", json!({"on": v}));

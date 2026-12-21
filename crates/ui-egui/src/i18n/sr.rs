@@ -277,6 +277,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Unfreeze Panes" => "Odmrzni okna",
         "Dark Mode" => "Tamni režim",
         "Display theme" => "Tema prikaza",
+        "High Contrast" => "Visoki kontrast",
         "Animations" => "Animacije",
         "Glide the selection outline to the cell you move to instead of jumping there" => {
             "Kliziti obris selekcije do ćelije na koju se pomeraš umesto skoka"

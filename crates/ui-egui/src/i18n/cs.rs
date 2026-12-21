@@ -418,6 +418,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Unfreeze Panes" => "Uvolnit příčky",
         "Dark Mode" => "Tmavý režim",
         "Display theme" => "Vzhled",
+        "High Contrast" => "Vysoký kontrast",
         "System" => "Podle systému",
         "Light" => "Světlý",
         "Dark" => "Tmavý",

@@ -607,6 +607,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "More Functions" => "Weitere Funktionen",
         "Page Layout|Orientation" => "Seitenausrichtung",
         "Display theme" => "Anzeigedesign",
+        "High Contrast" => "Hoher Kontrast",
         "System" => "System",
         "Light" => "Hell",
         "Dark" => "Dunkel",

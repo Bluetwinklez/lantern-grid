@@ -263,6 +263,7 @@ pub(super) const CORE: &[(&str, &str)] = &[
     ("Unfreeze Panes", "ウィンドウ枠固定の解除"),
     ("Dark Mode", "ダーク モード"),
     ("Display theme", "表示テーマ"),
+    ("High Contrast", "ハイコントラスト"),
     ("Animations", "アニメーション"),
     (
         "Glide the selection outline to the cell you move to instead of jumping there",

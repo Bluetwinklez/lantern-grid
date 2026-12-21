@@ -467,9 +467,10 @@ fn update_copy_phase(app: &mut SheetApp, place: (u64, usize), now: f64) -> bool 
         *clock = Some((key, now));
     }
     let elapsed = now - clock.as_ref().map_or(now, |(_, start)| *start);
-    let phase_time = if app.ui.animations { elapsed.clamp(0.0, COPY_ANIMATION_SECONDS) } else { 0.0 };
+    let animate = app.animations_enabled();
+    let phase_time = if animate { elapsed.clamp(0.0, COPY_ANIMATION_SECONDS) } else { 0.0 };
     app.grid.marching_phase = crate::selection_glide::ants_phase(phase_time);
-    app.ui.animations && (clip.doc_uid, clip.sheet) == place && elapsed < COPY_ANIMATION_SECONDS
+    animate && (clip.doc_uid, clip.sheet) == place && elapsed < COPY_ANIMATION_SECONDS
 }
 
 fn copy_outline_visible(app: &SheetApp, geo: &Geo, sheet: &Sheet, quads: &[PaneQuad]) -> bool {
@@ -501,6 +502,7 @@ fn selection_outline(
     now: f64,
 ) -> Rect {
     let pointer_selecting = ui.input(|i| i.pointer.any_down());
+    let animate = app.animations_enabled() && ui.ctx().global_style().animation_time > 0.0 && !app.shots.in_flight() && !pointer_selecting;
     let outline = app.grid.glide.frame(crate::selection_glide::Frame {
         place,
         range: sel.current(),
@@ -508,7 +510,7 @@ fn selection_outline(
         view: geo.cells,
         now,
         frame_nr: ui.ctx().cumulative_frame_nr(),
-        animate: app.ui.animations && ui.ctx().global_style().animation_time > 0.0 && !app.shots.in_flight() && !pointer_selecting,
+        animate,
     });
     if app.grid.glide.is_gliding() {
         ui.ctx().request_repaint();
@@ -625,7 +627,7 @@ fn show_grid_interactions(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Re
 fn update_zoom_glide(app: &mut SheetApp, ui: &egui::Ui, place: (u64, usize), zoom: u16, now: f64) {
     let mut zooming = WheelZoom::at(app, place, zoom, now);
     if let Some((to, shown)) = zooming.glide {
-        let glides = app.ui.animations && ui.ctx().global_style().animation_time > 0.0 && !app.shots.in_flight();
+        let glides = app.animations_enabled() && ui.ctx().global_style().animation_time > 0.0 && !app.shots.in_flight();
         let share = egui::emath::exponential_smooth_factor(0.9, 0.1, ui.input(|i| i.stable_dt).min(0.1));
         let z = if glides { zoom_glide_step(shown, to, share) } else { to };
         let from = Trace::key(app);

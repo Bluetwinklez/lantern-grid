@@ -10,10 +10,10 @@
 //! into lantern-fonts' OFL LXGW Chinese face, so a host without a Han system face still draws Chinese
 //! interface text; no font file is stored in this repo.
 //!
-//! Chrome colours belong in [`Tokens`], each with a light and a dark value; colours
+//! Chrome colours belong in [`Tokens`], with light, dark and high-contrast palettes. Colours
 //! drawn on the sheet default to a light canvas. The worksheet can opt into a dark palette. The
 //! foreground/background pairs are listed in `contrast_tests`, which holds them to WCAG 2 (4.5:1
-//! for text, 3:1 for glyphs) in both themes: a new token goes there too.
+//! for text, 3:1 for glyphs) in all palettes: a new token goes there too.
 
 use std::sync::Arc;
 
@@ -46,6 +46,7 @@ pub(crate) use font_setup::{drop_unparseable_fonts, font_parses};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tokens {
     pub dark: bool,
+    high_contrast: bool,
     pub window: Color32,
     pub ribbon: Color32,
     pub ribbon_border: Color32,
@@ -218,6 +219,7 @@ impl Tokens {
     fn palette(dark: bool) -> Tokens {
         Tokens {
             dark,
+            high_contrast: false,
             window: pick(dark, Color32::from_rgb(0xF3, 0xF3, 0xF3), Color32::from_rgb(0x29, 0x29, 0x29)),
             ribbon: pick(dark, Color32::from_rgb(0xFF, 0xFF, 0xFF), Color32::from_rgb(0x33, 0x33, 0x33)),
             ribbon_border: pick(dark, Color32::from_rgb(0xE3, 0xE3, 0xE3), Color32::from_rgb(0x40, 0x40, 0x40)),
@@ -299,8 +301,55 @@ impl Tokens {
         }
     }
 
+    pub fn high_contrast() -> Tokens {
+        let mut t = Tokens::dark();
+        let black = Color32::BLACK;
+        let white = Color32::WHITE;
+        let yellow = rgb(0xFFEA61);
+        t.high_contrast = true;
+        t.window = black;
+        t.ribbon = black;
+        t.ribbon_border = white;
+        t.text = white;
+        t.text_dim = rgb(0xD9D9D9);
+        t.text_disabled = rgb(0x949494);
+        t.accent = yellow;
+        t.accent_dark = rgb(0xFFE12E);
+        t.accent_soft = rgb(0x292400);
+        t.on_accent = black;
+        t.hover = rgb(0x242424);
+        t.pressed = rgb(0x383838);
+        t.separator = white;
+        t.desk = rgb(0x353535);
+        t.gridline = rgb(0x767676);
+        t.header_bg = black;
+        t.header_text = white;
+        t.header_line = white;
+        t.header_sel_bg = t.accent_soft;
+        t.header_sel_text = yellow;
+        t.header_all_bg = rgb(0x433A00);
+        t.sel_border = black;
+        t.input_bg = black;
+        t.input_border = white;
+        t.tab_bar = black;
+        t.tab_active = t.hover;
+        t.status_bar = black;
+        t.menu_bg = black;
+        t.shadow = Color32::TRANSPARENT;
+        t.notice_warn_border = yellow;
+        t.notice_info_border = rgb(0x8CCBFF);
+        t.sheet_control_border = black;
+        t.sheet_thumb = black;
+        t.sheet_focus = black;
+        t
+    }
+
     pub fn get(ctx: &egui::Context) -> Tokens {
-        if ctx.global_style().visuals.dark_mode { Tokens::dark() } else { Tokens::light() }
+        if ctx.global_style().visuals.dark_mode {
+            tokens_for(egui::Theme::Dark, high_contrast_applied(ctx))
+        } else {
+            Tokens::light()
+        }
     }
 
     pub(crate) fn for_worksheet(mut self, dark_sheet: bool) -> Self {
@@ -310,6 +359,30 @@ impl Tokens {
             self.gridline = rgb(0x363636);
             self.cell_text = rgb(0xE6E6E6);
             self.sel_border = rgb(0x63BD8A);
+            if self.high_contrast {
+                self.grid_bg = Color32::BLACK;
+                self.gridline = rgb(0x949494);
+                self.cell_text = Color32::WHITE;
+                self.sel_border = self.accent;
+                self.sheet_ref_colors = self.ref_colors;
+                self.sheet_control_bg = self.input_bg;
+                self.sheet_control_text = self.text;
+                self.sheet_control_border = self.input_border;
+                self.sheet_control_hover = self.hover;
+                self.sheet_control_pressed = self.pressed;
+                self.sheet_track = self.hover;
+                self.sheet_thumb = self.text;
+                self.sheet_fill = self.accent;
+                self.sheet_focus = self.accent;
+                self.sheet_macro_input = self.ref_colors[0];
+                self.sheet_macro_footprint = self.ref_colors[3];
+                self.sheet_macro_conflict = self.danger;
+                self.sheet_macro_target = self.ref_colors[2];
+                self.sheet_trace_arrow = self.ref_colors[0];
+                self.sheet_trace_error = self.danger;
+                self.sheet_py_tag = self.badge_py;
+                self.on_sheet_py_tag = self.on_badge;
+            }
         }
         self
     }
@@ -373,36 +446,80 @@ pub fn contrast(a: Color32, b: Color32) -> f32 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
-/// Installs light and dark token visuals in both theme slots, keeps the 2-3 px widget and 8-10 px window/menu corner radii from 0.36, and sets spacing, text styles and the active theme.
-pub fn apply(ctx: &egui::Context, dark: bool) {
-    // Install both palettes before System can switch between the style slots.
-    for theme in [egui::Theme::Light, egui::Theme::Dark] {
-        let dark = theme == egui::Theme::Dark;
-        let t = if dark { Tokens::dark() } else { Tokens::light() };
-        let mut v = if dark { Visuals::dark() } else { Visuals::light() };
-        v.panel_fill = t.window;
-        v.window_fill = t.menu_bg;
-        v.extreme_bg_color = t.input_bg;
-        v.selection.bg_fill = t.accent_soft;
-        v.selection.stroke = Stroke::new(1.0, t.accent);
-        v.hyperlink_color = t.accent;
-        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, t.text);
-        v.widgets.inactive.fg_stroke = Stroke::new(1.0, t.text);
-        v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-        v.widgets.hovered.weak_bg_fill = t.hover;
-        v.widgets.active.weak_bg_fill = t.pressed;
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, t.input_border);
-        // 0.37 raises the default widget corner radii; Lantern Grid keeps its 0.36 shape (#8617).
-        v.widgets.noninteractive.corner_radius = egui::CornerRadius::same(2);
-        v.widgets.inactive.corner_radius = egui::CornerRadius::same(2);
-        v.widgets.hovered.corner_radius = egui::CornerRadius::same(3);
-        v.widgets.active.corner_radius = egui::CornerRadius::same(2);
-        v.widgets.open.corner_radius = egui::CornerRadius::same(2);
-        v.window_corner_radius = egui::CornerRadius::same(10);
-        v.menu_corner_radius = egui::CornerRadius::same(8);
-        v.popup_shadow = egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: t.shadow };
-        ctx.set_visuals_of(theme, v);
+pub const CHOICES: [(&str, &str); 4] =
+    [("system", "System"), ("light", "Light"), ("dark", "Dark"), ("highContrast", "High Contrast")];
+
+fn tokens_for(theme: egui::Theme, high_contrast: bool) -> Tokens {
+    match theme {
+        egui::Theme::Light => Tokens::light(),
+        egui::Theme::Dark if high_contrast => Tokens::high_contrast(),
+        egui::Theme::Dark => Tokens::dark(),
     }
+}
+
+fn high_contrast_applied(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp(egui::Id::unique("grid_high_contrast")).unwrap_or(false))
+}
+
+pub(crate) fn sync_high_contrast(ctx: &egui::Context, enabled: bool) {
+    if high_contrast_applied(ctx) != enabled {
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("grid_high_contrast"), enabled));
+        apply_visuals(ctx, egui::Theme::Dark, enabled);
+        ctx.request_repaint();
+    }
+}
+
+fn apply_visuals(ctx: &egui::Context, theme: egui::Theme, high_contrast: bool) {
+    let dark = theme == egui::Theme::Dark;
+    let t = tokens_for(theme, high_contrast);
+    let mut v = if dark { Visuals::dark() } else { Visuals::light() };
+    v.panel_fill = t.window;
+    v.window_fill = t.menu_bg;
+    v.extreme_bg_color = t.input_bg;
+    v.selection.bg_fill = t.accent_soft;
+    v.selection.stroke = Stroke::new(1.0, t.accent);
+    v.hyperlink_color = t.accent;
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, t.text);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0, t.text);
+    v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+    v.widgets.hovered.weak_bg_fill = t.hover;
+    v.widgets.active.weak_bg_fill = t.pressed;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, t.input_border);
+    if t.high_contrast {
+        v.window_stroke = Stroke::new(1.0, t.input_border);
+        v.faint_bg_color = t.hover;
+        v.code_bg_color = t.input_bg;
+        v.text_cursor.stroke.color = t.text;
+        for (widgets, fill, border) in [
+            (&mut v.widgets.noninteractive, t.window, t.separator),
+            (&mut v.widgets.inactive, t.input_bg, t.input_border),
+            (&mut v.widgets.hovered, t.hover, t.accent),
+            (&mut v.widgets.active, t.pressed, t.accent),
+            (&mut v.widgets.open, t.hover, t.accent),
+        ] {
+            widgets.bg_fill = fill;
+            widgets.weak_bg_fill = fill;
+            widgets.bg_stroke = Stroke::new(1.0, border);
+            widgets.fg_stroke = Stroke::new(1.0, t.text);
+        }
+    }
+    // 0.37 raises the default widget corner radii; Lantern Grid keeps its 0.36 shape (#8617).
+    v.widgets.noninteractive.corner_radius = egui::CornerRadius::same(2);
+    v.widgets.inactive.corner_radius = egui::CornerRadius::same(2);
+    v.widgets.hovered.corner_radius = egui::CornerRadius::same(3);
+    v.widgets.active.corner_radius = egui::CornerRadius::same(2);
+    v.widgets.open.corner_radius = egui::CornerRadius::same(2);
+    v.window_corner_radius = egui::CornerRadius::same(10);
+    v.menu_corner_radius = egui::CornerRadius::same(8);
+    v.popup_shadow = egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: t.shadow };
+    ctx.set_visuals_of(theme, v);
+}
+
+/// Installs both theme slots and sets the base spacing, text styles and active theme.
+pub fn apply(ctx: &egui::Context, dark: bool) {
+    let high_contrast = high_contrast_applied(ctx);
+    apply_visuals(ctx, egui::Theme::Light, false);
+    apply_visuals(ctx, egui::Theme::Dark, high_contrast);
     ctx.options_mut(|o| o.fallback_theme = egui::Theme::Light);
     ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
     ctx.all_styles_mut(|s| {
@@ -527,6 +644,33 @@ mod contrast_tests {
             }
         }
         assert!(failures.is_empty(), "contrast failures:\n{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn high_contrast_palette_meets_text_and_control_contrast() {
+        let ctx = egui::Context::default();
+        apply(&ctx, false);
+        sync_high_contrast(&ctx, true);
+        ctx.set_theme(egui::Theme::Dark);
+        assert_eq!(Tokens::get(&ctx), Tokens::high_contrast());
+        let visuals = &ctx.style_of(egui::Theme::Dark).visuals;
+        let t = Tokens::get(&ctx);
+        assert_eq!(visuals.panel_fill, t.window);
+        assert_eq!(visuals.widgets.hovered.bg_stroke.color, t.accent);
+        for canvas in [t, t.for_worksheet(true)] {
+            for (name, fg, bg, min) in pairs(&canvas) {
+                assert!(contrast(fg, bg) >= min, "{name}: needs {min}:1");
+            }
+            assert!(contrast(canvas.cell_text, canvas.grid_bg) >= 7.0);
+            assert!(contrast(canvas.gridline, canvas.grid_bg) >= 3.0);
+        }
+        for bg in [t.window, t.input_bg, t.hover, t.pressed] {
+            assert!(contrast(t.text, bg) >= 7.0);
+            assert!(contrast(t.input_border, bg) >= 3.0);
+        }
+        assert!(contrast(t.header_sel_text, t.header_all_bg) >= 7.0);
+        sync_high_contrast(&ctx, false);
+        assert_eq!(Tokens::get(&ctx), Tokens::dark());
     }
 
     #[test]

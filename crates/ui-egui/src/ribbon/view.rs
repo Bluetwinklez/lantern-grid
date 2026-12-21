@@ -106,16 +106,11 @@ pub(super) fn view(app: &mut SheetApp, ui: &mut Ui) {
     ui.vertical(|ui| {
         let label_response = ui.label(lang.tr("Display theme"));
         let mode = app.ui.theme_mode();
-        let label = match mode {
-            "system" => "System",
-            "dark" => "Dark",
-            _ => "Light",
-        };
         egui::ComboBox::from_id_salt("display_theme")
-            .selected_text(lang.tr(label))
+            .selected_text(lang.tr(app.ui.theme_label()))
             .width(88.0)
             .show_ui(ui, |ui| {
-                for (value, label) in [("system", "System"), ("light", "Light"), ("dark", "Dark")] {
+                for (value, label) in theme::CHOICES {
                     if ui.selectable_label(mode == value, lang.tr(label)).clicked() {
                         act(app, "view.theme", json!({"mode": value}));
                     }
@@ -123,9 +118,13 @@ pub(super) fn view(app: &mut SheetApp, ui: &mut Ui) {
             })
             .response
             .labelled_by(label_response.id);
-        let mut animations = app.ui.animations;
+        let mut animations = app.animations_enabled();
         let hint = lang.tr("Glide the selection outline to the cell you move to instead of jumping there");
-        if ui.checkbox(&mut animations, lang.tr("Animations")).on_hover_text(hint).changed() {
+        if ui
+            .add_enabled(!app.system_reduced_motion, egui::Checkbox::new(&mut animations, lang.tr("Animations")))
+            .on_hover_text(hint)
+            .changed()
+        {
             act(app, "view.animations", json!({"on": animations}));
         }
     });

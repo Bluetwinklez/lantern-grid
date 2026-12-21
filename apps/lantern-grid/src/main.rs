@@ -29,6 +29,7 @@ mod opener;
 mod print;
 mod process_identity;
 mod profile_root;
+mod system_accessibility;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -58,7 +59,7 @@ impl eframe::App for App {
         #[cfg(target_os = "macos")]
         {
             if self.menu.is_none() && std::env::var_os("LANTERN_GRID_NO_NATIVE_MENU").is_none() {
-                self.menu = Some(native_menu::NativeMenu::install(ctx));
+                self.menu = Some(native_menu::NativeMenu::install(ctx, self.app.ui.language));
             }
             if let Some(m) = &mut self.menu {
                 m.poll(&mut self.app, ctx, self.windows.focused_viewport());
@@ -496,6 +497,8 @@ fn main() -> eframe::Result<()> {
     let mut app = SheetApp::new(session, services());
     app.watch_desktop_theme();
     load_prefs(&mut app);
+    let (high_contrast, reduced_motion) = system_accessibility::preferences();
+    app.set_system_accessibility(high_contrast, reduced_motion);
     // The updater is a stable-only service: a nightly is installed, replaced and updated by the
     // Launcher, so it never checks for one, never prompts and never writes lantern-update's state.
     // A stable one checks at start only when the person turned that on (after the preferences

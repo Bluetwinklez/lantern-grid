@@ -564,6 +564,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "More Functions" => "Diğer İşlevler",
         "Page Layout|Orientation" => "Sayfa Yönü",
         "Display theme" => "Görüntü teması",
+        "High Contrast" => "Yüksek Kontrast",
         "System" => "Sistem",
         "Light" => "Açık",
         "Dark" => "Koyu",

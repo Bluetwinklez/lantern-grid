@@ -340,6 +340,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "More Functions" => "Więcej funkcji",
         "Page Layout|Orientation" => "Orientacja",
         "Display theme" => "Motyw wyświetlania",
+        "High Contrast" => "Wysoki kontrast",
         "Animations" => "Animacje",
         "Glide the selection outline to the cell you move to instead of jumping there" => {
             "Płynnie przesuwaj ramkę zaznaczenia do komórki, do której przechodzisz, zamiast przeskakiwać"

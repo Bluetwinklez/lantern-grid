@@ -277,6 +277,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Unfreeze Panes" => "Titelblokkering opheffen",
         "Dark Mode" => "Donkere modus",
         "Display theme" => "Weergavethema",
+        "High Contrast" => "Hoog contrast",
         "Animations" => "Animaties",
         "Glide the selection outline to the cell you move to instead of jumping there" => {
             "De selectierand naar de nieuwe cel laten glijden in plaats van erheen springen"

@@ -115,6 +115,7 @@ pub struct UiState {
     /// The manual preference, retained when following the system appearance.
     pub dark: bool,
     pub system_theme: bool,
+    pub high_contrast: bool,
     /// Use a dark worksheet canvas when the interface theme is dark.
     pub dark_sheet: bool,
     pub ribbon_tab: String,
@@ -124,7 +125,7 @@ pub struct UiState {
     /// Expanding it again (the chevron, Ctrl+Shift+U) returns to that height.
     pub formula_bar_lines: usize,
     pub status_bar: bool,
-    /// Motion in the UI: the selection outline glides to a new selection (View ▸ Animations).
+    /// Allow UI animations when the system doesn't request reduced motion (View ▸ Animations).
     pub animations: bool,
     /// Enable AutoComplete for cell values (File ▸ Options ▸ Editing): typed text is completed
     /// from the one matching entry in the same column.
@@ -182,6 +183,7 @@ impl Default for UiState {
         UiState {
             dark: false,
             system_theme: false,
+            high_contrast: false,
             dark_sheet: false,
             ribbon_tab: "Home".into(),
             ribbon_collapsed: false,
@@ -213,7 +215,9 @@ impl UiState {
     }
 
     pub fn theme_preference(&self) -> egui::ThemePreference {
-        if self.system_theme {
+        if self.high_contrast {
+            egui::ThemePreference::Dark
+        } else if self.system_theme {
             egui::ThemePreference::System
         } else if self.dark {
             egui::ThemePreference::Dark
@@ -228,13 +232,20 @@ impl UiState {
     }
 
     pub fn theme_mode(&self) -> &'static str {
-        if self.system_theme {
+        if self.high_contrast {
+            "highContrast"
+        } else if self.system_theme {
             "system"
         } else if self.dark {
             "dark"
         } else {
             "light"
         }
+    }
+
+    pub(crate) fn theme_label(&self) -> &'static str {
+        let mode = self.theme_mode();
+        theme::CHOICES.into_iter().find(|(value, _)| *value == mode).map_or("Light", |(_, label)| label)
     }
 }
 
@@ -326,6 +337,9 @@ pub struct SheetApp {
     desktop_theme: desktop_theme::DesktopTheme,
     /// The last answer [`desktop_theme`] gave, so a frame that asks costs nothing.
     desktop_dark: Option<bool>,
+    system_high_contrast: bool,
+    system_reduced_motion: bool,
+    animation_times: Option<[f32; 2]>,
     pub name_box: Option<String>,
     /// Transient ribbon keyboard navigation; never saved with UI preferences.
     pub keytips: keytips::KeyTips,

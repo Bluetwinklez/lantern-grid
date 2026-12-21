@@ -99,7 +99,8 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
     let most = max_lines(ui.ctx().content_rect().height(), ui.available_rect_before_wrap().height(), row_h);
     let lines = if app.ui.formula_bar_expanded { app.ui.formula_bar_lines.clamp(1, most) } else { last.lines.clamp(1, MAX_LINES) };
     let target = one_line(row_h) + (lines - 1) as f32 * row_h;
-    let h = ui.ctx().animate_value_with_time(egui::Id::unique("formula_bar.height"), target, EASE_SECONDS);
+    let duration = if app.animations_enabled() { EASE_SECONDS } else { 0.0 };
+    let h = ui.ctx().animate_value_with_time(egui::Id::unique("formula_bar.height"), target, duration);
     let mut layout = BarLayout { height: h, ..Default::default() };
     let panel = egui::Panel::top("formula_bar")
         .exact_size(h)

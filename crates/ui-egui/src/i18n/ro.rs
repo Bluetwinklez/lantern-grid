@@ -347,6 +347,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "More Functions" => "Mai multe funcții",
         "Page Layout|Orientation" => "Orientare",
         "Display theme" => "Temă de afișare",
+        "High Contrast" => "Contrast ridicat",
         "Animations" => "Animații",
         "Glide the selection outline to the cell you move to instead of jumping there" => {
             "Mută lin conturul selecției la celula spre care vă deplasați, în loc să sară acolo"

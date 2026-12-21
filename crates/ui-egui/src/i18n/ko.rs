@@ -361,6 +361,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "More Functions" => "기타 함수",
         "Page Layout|Orientation" => "용지 방향",
         "Display theme" => "표시 테마",
+        "High Contrast" => "고대비",
         "Animations" => "애니메이션",
         "Glide the selection outline to the cell you move to instead of jumping there" => {
             "선택 테두리가 바로 건너뛰지 않고 이동한 셀까지 부드럽게 미끄러집니다"

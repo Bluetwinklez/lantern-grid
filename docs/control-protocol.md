@@ -119,14 +119,17 @@ closes with its last window, asking about unsaved changes unless `force`); `file
 the active window, or with `{document: true}` the workbook and all its windows.
 
 Use `engine.execute` with `{command: "view.theme", params: {mode: "system"}}`
-to choose the display theme; `mode` accepts `"system"`, `"light"`, or `"dark"`.
+to choose the display theme. The accepted modes are `"system"`, `"light"`, `"dark"` and `"highContrast"`.
 System follows live OS appearance changes and falls back to Light when the platform supplies no preference.
 The saved choice remains System; new users still start in Light. The legacy
 `view.darkMode` command and `ui.set {dark}` select a fixed Light or Dark theme.
+A system request for high contrast takes precedence over the saved theme. The desktop app reads
+accessibility settings at launch. The web app follows changes from the browser while open.
 
 `{command: "view.animations", params: {on: false}}` turns motion in the UI off (the selection
 outline then jumps to a new selection instead of gliding there); without `on` it toggles. It is
 the View ▸ Animations checkbox, saved with the other UI preferences and on by default.
+The system's reduced-motion preference suspends animations while preserving the saved choice.
 
 `{command: "app.language.set", params: {language: "ja"}}` switches the interface language
 (`code` is accepted as an alias for `language`); `app.language.english` and

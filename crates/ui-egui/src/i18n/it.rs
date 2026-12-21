@@ -346,6 +346,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "More Functions" => "Altre funzioni",
         "Page Layout|Orientation" => "Orientamento",
         "Display theme" => "Tema di visualizzazione",
+        "High Contrast" => "Contrasto elevato",
         "Animations" => "Animazioni",
         "Glide the selection outline to the cell you move to instead of jumping there" => {
             "Fa scorrere il contorno della selezione fino alla cella di destinazione invece di saltare"

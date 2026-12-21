@@ -258,9 +258,10 @@ Filter) still take typed references.
 ## Accessibility
 
 AccessKit is enabled, but the grid, ribbon and dialogs are not exposed as an accessible tree with
-cell addresses and values, so screen readers can't navigate a sheet; there is no high-contrast
-theme or accessibility checker. Excel is strong here. 12–18 h. The light and dark themes' colour
-pairs (text 4.5:1, glyphs 3:1) are checked by `theme::contrast_tests`.
+cell addresses and values, so screen readers can't navigate a sheet. High Contrast is available
+under View › Display theme and follows the platform preference when available. An accessibility
+checker is still pending. The palettes' colour pairs (text 4.5:1, glyphs 3:1) are checked by
+`theme::contrast_tests`.
 
 ## Feel
 

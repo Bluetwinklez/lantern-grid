@@ -15,14 +15,38 @@ impl SheetApp {
         self.desktop_theme = desktop_theme::DesktopTheme::start();
     }
 
+    /// Apply the host's accessibility preferences without changing the saved UI settings.
+    pub fn set_system_accessibility(&mut self, high_contrast: bool, reduced_motion: bool) {
+        self.system_high_contrast = high_contrast;
+        self.system_reduced_motion = reduced_motion;
+    }
+
+    pub(crate) fn animations_enabled(&self) -> bool {
+        self.ui.animations && !self.system_reduced_motion
+    }
+
+    pub(super) fn sync_animation_preference(&mut self, ctx: &egui::Context) {
+        if self.animations_enabled() {
+            if let Some(times) = self.animation_times.take() {
+                ctx.all_styles_mut(|s| s.animation_time = if s.visuals.dark_mode { times[1] } else { times[0] });
+            }
+        } else if self.animation_times.is_none() {
+            self.animation_times = Some([ctx.style_of(egui::Theme::Light).animation_time, ctx.style_of(egui::Theme::Dark).animation_time]);
+            ctx.all_styles_mut(|s| s.animation_time = 0.0);
+        }
+    }
+
     /// Follows the desktop/system theme preference and records the effective theme.
     pub(super) fn sync_theme_preference(&mut self, ctx: &egui::Context) {
+        let high_contrast = self.system_high_contrast || self.ui.high_contrast;
+        super::theme::sync_high_contrast(ctx, high_contrast);
         let preference = match (
+            high_contrast,
             self.ui.system_theme,
             ctx.system_theme().or_else(|| self.desktop_dark.map(|d| if d { egui::Theme::Dark } else { egui::Theme::Light })),
         ) {
-            (true, Some(egui::Theme::Dark)) => egui::ThemePreference::Dark,
-            (true, Some(egui::Theme::Light)) => egui::ThemePreference::Light,
+            (true, _, _) | (false, true, Some(egui::Theme::Dark)) => egui::ThemePreference::Dark,
+            (false, true, Some(egui::Theme::Light)) => egui::ThemePreference::Light,
             _ => self.ui.theme_preference(),
         };
         if ctx.options(|o| o.theme_preference) != preference {
@@ -75,5 +99,48 @@ impl SheetApp {
     pub fn start_pending_update(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         updates_ui::start_pending_update(self);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SheetApp;
+    use crate::theme::{self, Tokens};
+    use egui::{Context, Theme};
+    use lantern_grid_engine::Session;
+    use serde_json::json;
+
+    #[test]
+    fn system_accessibility_overrides_appearance_without_changing_saved_preferences() -> Result<(), serde_json::Error> {
+        let ctx = Context::default();
+        theme::apply(&ctx, false);
+        ctx.all_styles_mut(|s| s.animation_time = if s.visuals.dark_mode { 0.2 } else { 0.1 });
+        let mut app = SheetApp::new(Session::new(), Default::default());
+        app.set_system_accessibility(true, true);
+        app.sync_theme_preference(&ctx);
+        app.sync_animation_preference(&ctx);
+        assert_eq!(Tokens::get(&ctx), Tokens::high_contrast());
+        assert_eq!(app.ui.theme_mode(), "light");
+        assert!(app.ui.animations);
+        assert!(!app.animations_enabled());
+        for theme in [Theme::Light, Theme::Dark] {
+            assert_eq!(ctx.style_of(theme).animation_time, 0.0);
+        }
+
+        app.set_system_accessibility(false, false);
+        app.sync_theme_preference(&ctx);
+        app.sync_animation_preference(&ctx);
+        assert_eq!(Tokens::get(&ctx), Tokens::light());
+        assert!(app.animations_enabled());
+        assert_eq!(ctx.style_of(Theme::Light).animation_time, 0.1);
+        assert_eq!(ctx.style_of(Theme::Dark).animation_time, 0.2);
+
+        assert_eq!(app.run("view.theme", json!({"mode": "highContrast"})), Ok(json!({"mode": "highContrast"})));
+        app.sync_theme_preference(&ctx);
+        assert_eq!(Tokens::get(&ctx), Tokens::high_contrast());
+        let saved = serde_json::to_value(&app.ui)?;
+        let restored: crate::UiState = serde_json::from_value(saved)?;
+        assert_eq!(restored.theme_mode(), "highContrast");
+        Ok(())
     }
 }

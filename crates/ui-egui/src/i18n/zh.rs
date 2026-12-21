@@ -361,6 +361,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "More Functions" => "更多函数",
         "Page Layout|Orientation" => "纸张方向",
         "Display theme" => "显示主题",
+        "High Contrast" => "高对比度",
         "Animations" => "动画",
         "Glide the selection outline to the cell you move to instead of jumping there" => "选择框平滑滑动到新的单元格，而不是直接跳过去",
         "System" => "系统",

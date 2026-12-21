@@ -210,18 +210,16 @@ const WINDOW_ITEM: &str = "window:id:";
 const QUIT: &str = "app.quit";
 
 fn select_theme(app: &mut SheetApp, id: &str) -> bool {
-    let mode = match id {
-        "theme:system" => "system",
-        "theme:light" => "light",
-        "theme:dark" => "dark",
-        _ => return false,
-    };
+    let Some(mode) = id.strip_prefix("theme:") else { return false };
+    if !lantern_grid_ui_egui::theme::CHOICES.iter().any(|(value, _)| *value == mode) {
+        return false;
+    }
     app.run_or_alert("view.theme", json!({"mode": mode}));
     true
 }
 
 impl NativeMenu {
-    pub fn install(ctx: &egui::Context) -> NativeMenu {
+    pub fn install(ctx: &egui::Context, lang: lantern_grid_ui_egui::i18n::Language) -> NativeMenu {
         let menu = Menu::new();
         let app_menu = Submenu::new("Lantern Grid", true);
         let about = MenuItem::with_id("dialog:about", "About Lantern Grid", true, None);
@@ -248,8 +246,8 @@ impl NativeMenu {
                 }
                 if id == "view.theme" {
                     let themes = Submenu::new(label, true);
-                    for (mode, label) in [("system", "System"), ("light", "Light"), ("dark", "Dark")] {
-                        let item = CheckMenuItem::with_id(format!("theme:{mode}"), label, true, false, None);
+                    for (mode, label) in lantern_grid_ui_egui::theme::CHOICES {
+                        let item = CheckMenuItem::with_id(format!("theme:{mode}"), lang.tr(label), true, false, None);
                         let _ = themes.append(&item);
                         theme_items.push((mode, item));
                     }
@@ -416,7 +414,7 @@ mod tests {
     #[test]
     fn theme_choices_use_the_shared_preference_command() {
         let mut app = super::SheetApp::new(lantern_grid_engine::Session::new(), Default::default());
-        for mode in ["dark", "system", "light"] {
+        for mode in ["dark", "system", "highContrast", "light"] {
             assert!(super::select_theme(&mut app, &format!("theme:{mode}")));
             assert_eq!(app.ui.theme_mode(), mode);
             assert!(app.message.is_none());

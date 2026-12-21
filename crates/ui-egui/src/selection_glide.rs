@@ -16,7 +16,7 @@
 //!   or ends off screen: it appears in place;
 //! - a control-channel screenshot is on its way, or egui's animations are off (the headless
 //!   harness turns them off): it appears in place, so scripted pictures never catch it in flight;
-//! - Animations is turned off (`view.animations`): it jumps.
+//! - Animations is turned off (`view.animations`) or the system requests reduced motion: it jumps.
 //!
 //! Only painting is delayed. The selection itself, hit testing (the fill handle, the border you
 //! drag) and the cell editor use the real cells at once.

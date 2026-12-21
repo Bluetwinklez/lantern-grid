@@ -92,6 +92,9 @@ impl SheetApp {
             effective_dark: false,
             desktop_theme: desktop_theme::DesktopTheme::default(),
             desktop_dark: None,
+            system_high_contrast: false,
+            system_reduced_motion: false,
+            animation_times: None,
             name_box: None,
             keytips: keytips::KeyTips::default(),
             shots: control::Shots::default(),
@@ -184,6 +187,7 @@ impl SheetApp {
         // Include workbooks installed by completed opens in this pass's font discovery.
         self.apply_font_state(ctx);
         self.sync_theme_preference(ctx);
+        self.sync_animation_preference(ctx);
         self.follow_active_window();
     }
 
@@ -259,7 +263,9 @@ impl SheetApp {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(label) = self.file_jobs.progress().or(self.calculation.as_ref().map(|_| "Calculating workbook...")) {
             ui.horizontal(|ui| {
-                ui.spinner();
+                if self.animations_enabled() {
+                    ui.spinner();
+                }
                 ui.label(self.ui.language.tr(label));
             });
         }

@@ -270,6 +270,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Unfreeze Panes" => "Bỏ cố định khung",
         "Dark Mode" => "Chế độ tối",
         "Display theme" => "Giao diện hiển thị",
+        "High Contrast" => "Độ tương phản cao",
         "Animations" => "Hiệu ứng chuyển động",
         "Glide the selection outline to the cell you move to instead of jumping there" => "Trượt mượt khung chọn tới ô đích thay vì nhảy tức thì",
         "System" => "Hệ thống",

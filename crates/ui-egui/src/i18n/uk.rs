@@ -361,6 +361,7 @@ ukrainian_catalog! {
         "More Functions" => "Інші функції",
         "Page Layout|Orientation" => "Орієнтація",
         "Display theme" => "Тема оформлення",
+        "High Contrast" => "Висока контрастність",
         "Animations" => "Анімація",
         "Glide the selection outline to the cell you move to instead of jumping there" => {
             "Рамка виділення плавно ковзає до нової комірки, а не перескакує"

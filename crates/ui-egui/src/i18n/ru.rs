@@ -352,6 +352,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "More Functions" => "Другие функции",
         "Page Layout|Orientation" => "Ориентация",
         "Display theme" => "Тема оформления",
+        "High Contrast" => "Высокая контрастность",
         "Animations" => "Анимация",
         "Glide the selection outline to the cell you move to instead of jumping there" => {
             "Рамка выделения плавно скользит к новой ячейке, а не перескакивает"

@@ -3,8 +3,7 @@
 
 use lantern_grid_engine::Session;
 use lantern_grid_ui_egui::{Inbox, Services, SheetApp};
-use wasm_bindgen::JsCast as _;
-use wasm_bindgen::JsValue;
+use wasm_bindgen::{JsCast as _, JsValue, closure::Closure};
 
 use crate::before_unload::BeforeUnload;
 
@@ -104,7 +103,8 @@ pub fn start() {
                         bridge.post_ready();
                     }
                     crate::api::install(&mut app, cc.egui_ctx.clone());
-                    let mut shell = WebShell { app, inbox, bridge: app_bridge, prefs, before_unload: None };
+                    let accessibility = BrowserAccessibility::new(&cc.egui_ctx);
+                    let mut shell = WebShell { app, inbox, bridge: app_bridge, prefs, before_unload: None, accessibility };
                     shell.sync_before_unload();
                     Ok(Box::new(shell))
                 }),
@@ -136,6 +136,48 @@ struct WebShell {
     bridge: Option<crate::host::Bridge>,
     prefs: crate::prefs::PrefsSync,
     before_unload: Option<BeforeUnload>,
+    accessibility: BrowserAccessibility,
+}
+
+struct BrowserAccessibility {
+    queries: [Option<web_sys::EventTarget>; 3],
+    on_change: Closure<dyn FnMut(web_sys::Event)>,
+}
+
+impl BrowserAccessibility {
+    fn new(ctx: &egui::Context) -> Self {
+        fn match_media(query: &str) -> Option<web_sys::EventTarget> {
+            // Use the browser's query without adding web-sys features for MediaQueryList.
+            let window = web_sys::window()?;
+            let matcher = js_sys::Reflect::get(window.as_ref(), &JsValue::from_str("matchMedia")).ok()?.dyn_into::<js_sys::Function>().ok()?;
+            matcher.call1(window.as_ref(), &JsValue::from_str(query)).ok()?.dyn_into().ok()
+        }
+
+        let ctx = std::panic::AssertUnwindSafe(ctx.clone());
+        let on_change = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| ctx.request_repaint());
+        let queries = ["(forced-colors: active)", "(prefers-contrast: more)", "(prefers-reduced-motion: reduce)"].map(match_media);
+        for query in queries.iter().flatten() {
+            let _ = query.add_event_listener_with_callback("change", on_change.as_ref().unchecked_ref());
+        }
+        Self { queries, on_change }
+    }
+
+    fn apply(&self, app: &mut SheetApp) {
+        let [forced_colors, more_contrast, reduced_motion] = self.queries.each_ref().map(|query| {
+            query.as_ref().is_some_and(|query| {
+                js_sys::Reflect::get(query.as_ref(), &JsValue::from_str("matches")).ok().and_then(|value| value.as_bool()).unwrap_or(false)
+            })
+        });
+        app.set_system_accessibility(forced_colors || more_contrast, reduced_motion);
+    }
+}
+
+impl Drop for BrowserAccessibility {
+    fn drop(&mut self) {
+        for query in self.queries.iter().flatten() {
+            let _ = query.remove_event_listener_with_callback("change", self.on_change.as_ref().unchecked_ref());
+        }
+    }
 }
 
 impl WebShell {
@@ -172,6 +214,7 @@ impl eframe::App for WebShell {
                 }
             });
         }
+        self.accessibility.apply(&mut self.app);
         self.app.logic(ctx);
         self.app.close_path(ctx);
         self.sync_before_unload();
