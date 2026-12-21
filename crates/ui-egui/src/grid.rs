@@ -310,6 +310,8 @@ pub struct GridState {
     /// The conditional formatting statistics (minimum, maximum, percentiles, duplicates) of the
     /// active sheet's rules, kept the same way: they are read from that sheet's cells alone.
     pub(crate) cf: Option<(std::sync::Weak<Sheet>, CfCache)>,
+    /// The selection the last frame drew, shared with the next frame while it is unchanged.
+    pub(crate) drawn_selection: Option<Arc<lantern_grid_engine::Selection>>,
     pub drag: Drag,
     /// A header-boundary resize drag: the workbook as it was when the drag began. The drag's own
     /// undo entries are the ones from the first entry that snapshots it; earlier edits with the

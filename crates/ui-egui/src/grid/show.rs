@@ -53,6 +53,28 @@ fn is_sheet(built_from: &std::sync::Weak<Sheet>, wb: &Workbook, si: usize) -> bo
     wb.sheets.get(si).is_some_and(|s| built_from.upgrade().is_some_and(|b| Arc::ptr_eq(&b, s)))
 }
 
+/// `current` for a frame to hold on to: the copy the last frame made while the selection hasn't
+/// changed, else a new one. A selection of many areas is then not copied on every frame.
+fn shared_selection(drawn: &mut Option<Arc<lantern_grid_engine::Selection>>, current: &lantern_grid_engine::Selection) -> Arc<lantern_grid_engine::Selection> {
+    match drawn {
+        Some(kept) if **kept == *current => Arc::clone(kept),
+        _ => Arc::clone(drawn.insert(Arc::new(current.clone()))),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn an_unchanged_selection_is_not_copied_again() {
+    let mut drawn = None;
+    let mut selection = lantern_grid_engine::Selection::default();
+    let first = shared_selection(&mut drawn, &selection);
+    assert!(Arc::ptr_eq(&first, &shared_selection(&mut drawn, &selection)));
+    selection.active = lantern_grid_engine::core::CellRef::new(4, 2);
+    let moved = shared_selection(&mut drawn, &selection);
+    assert!(!Arc::ptr_eq(&first, &moved));
+    assert_eq!(*moved, selection);
+}
+
 /// The conditional formatting cache kept for sheet `si` while it is unchanged, else a new one.
 fn kept_cf(app: &mut SheetApp, wb: &Workbook, si: usize) -> CfCache {
     match app.grid.cf.take() {
@@ -78,7 +100,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
     let wb: Arc<Workbook> = d.wb.clone();
     let si = wb.active_sheet();
     let Some(sh) = wb.sheet(si) else { return };
-    let sel = d.selection.clone();
+    let sel = shared_selection(&mut app.grid.drawn_selection, &d.selection);
     let place = (d.uid, si);
     let mut view = app.view();
     // Page Layout view: pages on a desk, rulers above and left of the headings.

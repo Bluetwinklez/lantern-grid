@@ -121,9 +121,13 @@ pub(super) fn format_cells(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
         "Font" => {
             egui::ComboBox::from_label(lang.tr("Font")).selected_text(st.font.name.clone()).show_ui(ui, |ui| {
                 // Borrowed: the list is built once after the font scan, not every frame.
-                for f in crate::fonts::family_list().iter() {
-                    ui.selectable_value(&mut st.font.name, f.clone(), f.as_str());
-                }
+                let families = crate::fonts::family_list();
+                crate::widgets::visible_rows(ui, families.len(), |ui, i, height| {
+                    let Some(f) = families.get(i) else { return };
+                    if ui.add(egui::Button::selectable(st.font.name == *f, f.as_str()).min_size(egui::vec2(0.0, height))).clicked() {
+                        st.font.name.clone_from(f);
+                    }
+                });
             });
             ui.add(egui::Slider::new(&mut st.font.size, 6.0..=72.0).text(lang.tr("Size")));
             ui.horizontal(|ui| {

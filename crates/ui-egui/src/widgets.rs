@@ -69,6 +69,24 @@ pub(crate) fn with_tip(resp: Response, tip: &str) -> Response {
     })
 }
 
+/// Draws the rows of a long list that show in the scroll area `ui` is in, leaving room for the
+/// others, so a list of hundreds costs what is visible. `row` draws row `i` as one line of the
+/// height it is given.
+pub(crate) fn visible_rows(ui: &mut Ui, count: usize, mut row: impl FnMut(&mut Ui, usize, f32)) {
+    let height = ui.spacing().interact_size.y.max(ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y);
+    let spacing = ui.spacing().item_spacing.y;
+    let pitch = height + spacing;
+    let (top, clip) = (ui.cursor().top(), ui.clip_rect());
+    let first = (((clip.top() - top) / pitch).floor().max(0.0) as usize).min(count);
+    let last = (((clip.bottom() - top) / pitch).ceil().max(0.0) as usize).clamp(first, count);
+    // `add_space` takes no item spacing of its own: the room for the rows above is exact.
+    ui.add_space(first as f32 * pitch);
+    for i in first..last {
+        row(ui, i, height);
+    }
+    ui.add_space((count - last) as f32 * pitch);
+}
+
 /// A flat square icon button with hover highlight and tooltip.
 pub fn icon_button(ui: &mut Ui, icon: Icon, color: Color32, tip: &str, size: egui::Vec2) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
@@ -741,6 +759,38 @@ pub fn notice_bar(app: &mut SheetApp, ui: &mut Ui) {
     }
     if dismiss {
         app.notice = None;
+    }
+}
+
+#[cfg(test)]
+mod visible_rows_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_rows_in_view_are_drawn() {
+        let ctx = egui::Context::default();
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 400.0));
+        let mut drawn = Vec::new();
+        let mut content = 0.0;
+        for offset in [0.0, 5_000.0] {
+            // The scroll area takes the offset it is given on the frame after.
+            for _ in 0..2 {
+                drawn.clear();
+                let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+                    let shown = egui::ScrollArea::vertical().max_height(200.0).vertical_scroll_offset(offset).show(ui, |ui| {
+                        visible_rows(ui, 1_000, |ui, i, height| {
+                            drawn.push(i);
+                            let _ = ui.add(egui::Button::selectable(false, format!("Row {i}")).min_size(vec2(0.0, height)));
+                        });
+                    });
+                    content = shown.content_size.y;
+                });
+                out.textures_delta.clear();
+            }
+            assert!(!drawn.is_empty() && drawn.len() < 40, "{} rows drawn at {offset}", drawn.len());
+            assert_eq!(drawn.contains(&0), offset == 0.0);
+        }
+        assert!(content > 10_000.0, "the rest of the list keeps its room: {content}");
     }
 }
 
