@@ -120,6 +120,12 @@ pub(crate) fn build_params(d: &Dialog) -> Json {
         }
         _ => {}
     }
+    // The rest of the form's state (which boxes are ticked, which part shows) is not the command's.
+    if let Some(allowed) = d.command.and_then(lantern_grid_engine::cmd::allowed_params)
+        && let Some(m) = v.as_object_mut()
+    {
+        m.retain(|key, _| allowed.contains(&key.as_str()));
+    }
     v
 }
 

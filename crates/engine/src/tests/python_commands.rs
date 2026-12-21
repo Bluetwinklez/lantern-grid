@@ -71,7 +71,7 @@ fn set_refuses_bad_params_long_code_headers_and_protected_cells() {
     assert!(e.to_string().contains("8192") || e.to_string().contains("8,192"), "{e}");
     // A table header is the column's name.
     s.execute("range.setValues", json!({"range": "C1", "values": [["Name", "Score"], ["a", 1]]})).unwrap();
-    s.execute("insert.table", json!({"range": "C1:D2", "headers": true})).unwrap();
+    s.execute("insert.table", json!({"range": "C1:D2"})).unwrap();
     assert!(s.execute("python.set", json!({"cell": "D1", "code": "1"})).is_err());
     assert_eq!(v(&s, "D1"), Value::text("Score"));
     set(&mut s, "D2", "1");
@@ -173,7 +173,7 @@ fn output_refuses_table_headers_and_locked_cells_as_set_does() {
     // A Python cell in a table's header row (as a file could hold one): python.set refuses to
     // put code there, and python.output refuses to change it.
     s.execute("range.setValues", json!({"range": "C1", "values": [["Name", "Score"], ["a", 1]]})).unwrap();
-    s.execute("insert.table", json!({"range": "C1:D2", "headers": true})).unwrap();
+    s.execute("insert.table", json!({"range": "C1:D2"})).unwrap();
     {
         let d = s.doc_mut().unwrap();
         let wb = std::sync::Arc::make_mut(&mut d.wb);

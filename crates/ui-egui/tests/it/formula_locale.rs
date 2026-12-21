@@ -29,7 +29,7 @@ fn language_controls_entry_display_persistence_and_xlsx_roundtrip() {
     app.run("app.language.set", json!({"language":"es"})).unwrap();
     assert!(enter(&mut app, "=SI(VERDADERO;SUMA(1,5;2,25);0)"));
     assert_eq!(formula(&app), "IF(TRUE,SUM(1.5,2.25),0)");
-    let saved = app.run("file.save", json!({"format":"xlsx"})).unwrap();
+    let saved = app.run("file.save", json!({})).unwrap();
     app.run("file.open", json!({"name":"locale.xlsx", "base64":saved["base64"]})).unwrap();
     app.begin_edit(None, true);
     assert_eq!(app.editor.as_ref().unwrap().text, "=SI(VERDADERO;SUMA(1,5;2,25);0)");

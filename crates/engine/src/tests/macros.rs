@@ -869,13 +869,13 @@ fn a_run_passes_a_bounded_amount_of_parameters() {
     // stops at 256 MB, which matters on the web build, where there is no time limit.
     let mut s = s();
     let big = "x".repeat(3_000_000);
-    let body = json!([{"command": "home.bold", "params": {"range": "A1", "note": big}}]);
+    let body = json!([{"command": "home.bold", "params": {"range": "A1", "on": big}}]);
     put(&mut s, json!({"name": "Big", "output": {"onConflict": "overwrite"}, "steps": [{"type": "repeat", "over": "A1:A100", "body": body}]}));
     let err = s.execute("macro.run", json!({"name": "Big"})).unwrap_err().to_string();
     assert!(err.contains("passed more than 256 MB of parameters to its steps"), "{err}");
     // 50 rows are 150 MB: the run alone stays under the limit, the dry run and the run together
     // go past it, as they share the step budget.
-    let body = json!([{"command": "home.bold", "params": {"range": "A1", "note": "x".repeat(3_000_000)}}]);
+    let body = json!([{"command": "home.bold", "params": {"range": "A1", "on": "x".repeat(3_000_000)}}]);
     for (rule, ok) in [("overwrite", true), ("fail", false)] {
         let repeat = json!({"type": "repeat", "over": "A1:A50", "body": body});
         put(&mut s, json!({"name": "Half", "output": {"onConflict": rule}, "steps": [repeat]}));

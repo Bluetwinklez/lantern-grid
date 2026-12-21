@@ -142,7 +142,7 @@ fn every_kind_follows_row_and_column_edits_and_sorts() {
     s.execute("range.setValues", json!({"range": "T1", "values": [["k"], [3], [1], [2]]})).unwrap();
     let pic = ObjRef::new(ObjKind::Image, super::add_image(&mut s, "T2", AnchorMode::MoveAndSize));
     s.execute("selection.set", json!({"range": "T1:T4"})).unwrap();
-    s.execute("data.sortAscending", json!({"header": true, "column": "T"})).unwrap();
+    s.execute("data.sortAscending", json!({"column": "T"})).unwrap();
     assert_eq!(cell_of(&s, pic), "T4", "the row holding 3 sorts last");
     s.execute("edit.undo", json!({})).unwrap();
     assert_eq!(cell_of(&s, pic), "T2");
@@ -182,7 +182,7 @@ fn sorting_rows_under_a_picture_follows_its_anchor_mode() {
     let tall = picture(&mut s, "A2", AnchorMode::MoveAndSize, 5.0, 10.0, 30.0, 25.0);
     let before: Vec<_> = [sized, moved, pinned, tall].iter().map(|&o| anchor_of(&s, o)).collect();
     s.execute("selection.set", json!({"range": "A1:A5"})).unwrap();
-    s.execute("data.sortAscending", json!({"header": true, "column": "A"})).unwrap();
+    s.execute("data.sortAscending", json!({"column": "A"})).unwrap();
     assert_eq!(
         anchor_of(&s, sized),
         ("A4".into(), 5.0, 3.0, 30.0, 12.0),

@@ -255,7 +255,9 @@ fn test_commands() -> std::sync::MutexGuard<'static, Vec<&'static CommandSpec>> 
 // ---------------------------------------------------------------- param validation
 
 /// Top-level JSON object keys accepted by each built-in command (`None` for test-only commands).
-pub(crate) fn allowed_params(id: &str) -> Option<&'static [&'static str]> {
+/// Any other key is refused by [`validate_params`], so a parameter a handler starts to read goes
+/// here and into the command's `params` text (`documented_params_are_accepted` compares the two).
+pub fn allowed_params(id: &str) -> Option<&'static [&'static str]> {
     Some(match id {
         // file.rs
         "file.new" => &["sample"],
@@ -601,7 +603,7 @@ pub(crate) fn allowed_params(id: &str) -> Option<&'static [&'static str]> {
         "chart.move" => &["chart", "sheet", "at"],
         "chart.formatSelection" => &["chart", "series", "color"],
         "chart.shapeFill" => &["kind", "color", "id", "chart", "series"],
-        "chart.shapeOutline" => &["color", "id"],
+        "chart.shapeOutline" => &["kind", "color", "id"],
         "arrange.bringForward" | "arrange.sendBackward" => &["id", "kind", "toFront", "toBack"],
         "arrange.selectionPane"
         | "view.split"
@@ -619,7 +621,7 @@ pub(crate) fn allowed_params(id: &str) -> Option<&'static [&'static str]> {
         | "formulas.lookupReference"
         | "formulas.mathTrig" => &[],
         "arrange.align" | "arrange.group" => &["kind", "ids", "align"],
-        "arrange.rotate" => &["flip", "id"],
+        "arrange.rotate" => &["kind", "flip", "id"],
         "view.normal" | "view.pageLayout" | "view.pageBreakPreview" => &["sheet", "range", "cell"],
         "view.customViews" => &["save", "show", "delete"],
         "view.arrangeAll" => &["arrange", "activeWorkbook"],
@@ -741,6 +743,11 @@ pub(crate) fn allowed_params(id: &str) -> Option<&'static [&'static str]> {
             "convergence",
             "generationsWithoutImprovement",
             "requireBounds",
+            // A `data.solver` result with `reports` added is accepted as it is.
+            "status",
+            "evaluations",
+            "changed",
+            "skippedReports",
         ],
         "data.solverSaveModel" => &["model", "to", "overwrite"],
         "data.solverLoadModel" => &["from"],
@@ -919,24 +926,34 @@ pub(crate) fn allowed_params(id: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-/// Commands whose accepted parameters are verified to be complete: an unknown key is an error.
-/// For every other command an unknown key is only logged until its list has been audited.
-const STRICT_PARAMS: &[&str] = &["cell.set"];
+/// Keys older versions' dialogs sent along with the real parameters (form state the command never
+/// read). Macros and scripts recorded from those dialogs still hold them, so they stay ignored
+/// instead of stopping the run.
+fn recorded_form_keys(id: &str) -> &'static [&'static str] {
+    match id {
+        "view.zoom" | "view.zoomToSelection" => &["preset", "percent", "viewWidth", "viewHeight"],
+        "data.textToColumns" => &["tab", "semicolon", "comma", "space"],
+        "data.removeDuplicates" | "data.subtotal" => &["columnsText"],
+        "data.analysisToolPak" => &["pick", "askOverwrite"],
+        "data.solver" | "data.solverReport" => {
+            &["newLhs", "newOp", "newRhs", "optionsView", "optionsBackup", "askModelOverwrite", "modelNote", "modelArea", "modelRange"]
+        }
+        _ => &[],
+    }
+}
 
+/// Refuses parameters that are not a JSON object and keys the command does not know: a misspelled
+/// key would otherwise be ignored and the command would act on its default (the active cell).
 pub(crate) fn validate_params(id: &str, params: &Json) -> Result<()> {
     let Some(allowed) = allowed_params(id) else {
         return Ok(());
     };
-    let strict = STRICT_PARAMS.contains(&id);
     let Some(obj) = params.as_object() else {
         return Err(bad(id, "parameters must be a JSON object"));
     };
     for key in obj.keys() {
-        if !allowed.contains(&key.as_str()) {
-            if strict {
-                return Err(bad(id, format!("unknown parameter `{key}`")));
-            }
-            log::warn!("command `{id}`: unknown parameter `{key}` ignored");
+        if !allowed.contains(&key.as_str()) && !recorded_form_keys(id).contains(&key.as_str()) {
+            return Err(bad(id, format!("unknown parameter `{key}`")));
         }
     }
     Ok(())
@@ -1701,6 +1718,77 @@ mod param_validation_tests {
         for spec in command_specs() {
             assert!(allowed_params(spec.id).is_some(), "missing allowed_params entry for command `{}`", spec.id);
         }
+    }
+
+    /// The parameter names a command's `params` text documents: in its outer `{…}` groups, the
+    /// words after `{`, `,` or `|` that a `?` or `:` follows.
+    fn documented_params(text: &str) -> Vec<String> {
+        let (mut names, mut word) = (Vec::new(), String::new());
+        let (mut depth, mut quoted, mut name_next) = (0usize, false, false);
+        for c in text.split('→').next().unwrap_or_default().chars() {
+            if quoted {
+                quoted = c != '"';
+                continue;
+            }
+            if !word.is_empty() {
+                if c.is_alphanumeric() {
+                    word.push(c);
+                    continue;
+                }
+                let name = std::mem::take(&mut word);
+                if matches!(c, '?' | ':') {
+                    names.push(name);
+                }
+            }
+            match c {
+                '"' => {
+                    quoted = true;
+                    name_next = false;
+                }
+                '{' | '(' | '[' => {
+                    depth += 1;
+                    name_next = c == '{' && depth == 1;
+                }
+                '}' | ')' | ']' => {
+                    depth = depth.saturating_sub(1);
+                    name_next = false;
+                }
+                ',' | '|' if depth == 1 => name_next = true,
+                c if name_next && c.is_alphabetic() => {
+                    word.push(c);
+                    name_next = false;
+                }
+                c if !c.is_whitespace() => name_next = false,
+                _ => {}
+            }
+        }
+        names
+    }
+
+    #[test]
+    fn documented_params_are_accepted() {
+        assert_eq!(documented_params("{range?, to: \"C3, D4\", by?: a|b} | {all: true} → {count: n}"), ["range", "to", "by", "all"]);
+        let mut checked = 0;
+        for spec in command_specs() {
+            let allowed = allowed_params(spec.id).unwrap_or_default();
+            for name in documented_params(spec.params) {
+                assert!(allowed.contains(&name.as_str()), "`{}` documents `{name}` but allowed_params refuses it", spec.id);
+                checked += 1;
+            }
+        }
+        assert!(checked > 900, "only {checked} documented parameters were found");
+    }
+
+    /// Every command refuses a key it does not know, before it does anything.
+    #[test]
+    fn every_command_rejects_an_unknown_parameter() {
+        for spec in command_specs() {
+            let err = validate_params(spec.id, &json!({"noSuchParam": 1})).unwrap_err();
+            assert!(err.to_string().contains("noSuchParam"), "{}: {err}", spec.id);
+        }
+        // What a dialog of an older version recorded into a macro still runs.
+        validate_params("view.zoom", &json!({"percent": 150, "preset": "150", "viewWidth": 800.0})).unwrap();
+        validate_params("data.textToColumns", &json!({"delimiters": [","], "comma": true, "tab": false})).unwrap();
     }
 
     #[test]

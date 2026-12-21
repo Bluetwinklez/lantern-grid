@@ -170,7 +170,7 @@ fn renaming_a_name_leaves_let_and_lambda_locals_alone() {
     s.execute("cell.set", json!({"cell": "A2", "input": "=LAMBDA(Rate, Rate+1)(Rate)"})).unwrap();
     s.execute(
         "home.conditionalFormat",
-        json!({"range": "B1:B3", "rule": {"type": "expression", "formula": "=LET(Rate, 1, Rate)<Rate"}, "style": {"fill": "#FFC7CE"}}),
+        json!({"range": "B1:B3", "rule": {"type": "expression", "formula": "=LET(Rate, 1, Rate)<Rate"}}),
     )
     .unwrap();
     s.execute("formulas.defineName", json!({"name": "Fee", "refersTo": "=2", "oldName": "Rate"})).unwrap();
@@ -2437,7 +2437,7 @@ fn tables_and_structured_refs() {
 fn structured_refs_to_columns_with_edge_spaces() {
     let mut s = s();
     s.execute("range.setValues", json!({"range": "A1", "values": [["Item", "Qty "], ["a", 2], ["b", 3]]})).unwrap();
-    s.execute("insert.table", json!({"range": "A1:B3", "hasHeaders": true})).unwrap();
+    s.execute("insert.table", json!({"range": "A1:B3"})).unwrap();
     s.execute("table.totalRow", json!({"on": true, "table": "Table1"})).unwrap();
     assert_eq!(v(&s, "B4"), Value::Number(5.0));
     for (cell, input) in [
@@ -4764,7 +4764,7 @@ fn sort_moves_anchored_images_with_their_rows() {
     let ic = add_image(&mut s, "A3", AnchorMode::MoveAndSize);
     let ia = add_image(&mut s, "A4", AnchorMode::MoveAndSize);
     s.execute("selection.set", json!({"range": "A1:B4"})).unwrap();
-    s.execute("data.sortAscending", json!({"header": true, "column": "A"})).unwrap();
+    s.execute("data.sortAscending", json!({"column": "A"})).unwrap();
     // Ascending by name: b, c, a → a, b, c. Each picture lands in its row's new home.
     assert_eq!(image_cell(&s, ib), Some(CellRef::parse("A3").unwrap()));
     assert_eq!(image_cell(&s, ic), Some(CellRef::parse("A4").unwrap()));
@@ -4779,7 +4779,7 @@ fn absolute_objects_ignore_sort_and_structural_edits() {
     s.execute("range.setValues", json!({"range": "A1", "values": [["Name", "Score"], ["b", 2], ["c", 3], ["a", 1]]})).unwrap();
     let pinned = add_image(&mut s, "A3", AnchorMode::Absolute);
     s.execute("selection.set", json!({"range": "A1:B4"})).unwrap();
-    s.execute("data.sortAscending", json!({"header": true, "column": "A"})).unwrap();
+    s.execute("data.sortAscending", json!({"column": "A"})).unwrap();
     assert_eq!(image_cell(&s, pinned), Some(CellRef::parse("A3").unwrap()));
     s.execute("home.deleteRows", json!({"rows": "2:2"})).unwrap();
     assert_eq!(image_cell(&s, pinned), Some(CellRef::parse("A3").unwrap()));
@@ -4840,7 +4840,7 @@ fn sort_leaves_objects_outside_the_block_alone() {
     let beside = add_image(&mut s, "Z3", AnchorMode::MoveAndSize);
     let inside = add_image(&mut s, "B3", AnchorMode::MoveAndSize);
     s.execute("selection.set", json!({"range": "A1:B4"})).unwrap();
-    s.execute("data.sortAscending", json!({"header": true, "column": "A"})).unwrap();
+    s.execute("data.sortAscending", json!({"column": "A"})).unwrap();
     assert_eq!(image_cell(&s, beside), Some(CellRef::parse("Z3").unwrap()));
     // "c" moved from row 3 to row 4, taking the picture in B3 with it.
     assert_eq!(image_cell(&s, inside), Some(CellRef::parse("B4").unwrap()));
@@ -7188,12 +7188,12 @@ fn journal_is_capped_by_serialized_size() {
     // Large entries (like a `file.open` with its base64): the oldest go once the cap is passed.
     let pad = "x".repeat(crate::JOURNAL_MAX_BYTES / 8);
     for i in 0..12 {
-        s.execute("selection.set", json!({"range": "B2", "pad": pad, "n": i})).unwrap();
+        s.execute("selection.move", json!({"dr": i, "extend": pad})).unwrap();
     }
     let bytes: usize = s.journal.iter().map(|e| serde_json::to_vec(e).unwrap().len()).sum();
     assert!(bytes <= crate::JOURNAL_MAX_BYTES, "{bytes}");
     assert!(s.journal.len() < 12, "{}", s.journal.len());
-    assert_eq!(s.journal.last().unwrap().1["n"], 11, "the newest entries stay");
+    assert_eq!(s.journal.last().unwrap().1["dr"], 11, "the newest entries stay");
     // Small entries are kept as they were.
     s.execute("cell.set", json!({"cell": "A2", "input": "=SUM(A1)"})).unwrap();
     assert_eq!(s.journal.last().unwrap(), &("cell.set".to_string(), json!({"cell": "A2", "input": "=SUM(A1)"})));
@@ -7971,7 +7971,7 @@ fn reference_edits_reach_conditional_formats_and_validation() {
     s.execute("data.validation", json!({"range": "Sheet1!E1:E5", "type": "list", "formula1": "=Lists!$A$1:$A$3"})).unwrap();
     s.execute(
         "home.conditionalFormat",
-        json!({"range": "Sheet1!C1:C5", "rule": {"type": "expression", "formula": "=C1>$D$3"}, "style": {"fill": "#FFC7CE"}}),
+        json!({"range": "Sheet1!C1:C5", "rule": {"type": "expression", "formula": "=C1>$D$3"}}),
     )
     .unwrap();
     s.execute("cell.set", json!({"cell": "Sheet1!G2", "input": "=B2:B3*2", "array": true})).unwrap();
@@ -8029,7 +8029,7 @@ fn rule_formulas_follow_their_ranges() {
         (cf.collect(), dv.collect())
     };
     let mut s = s();
-    s.execute("home.conditionalFormat", json!({"range": "A2:A5", "rule": {"type": "expression", "formula": "=B2>0"}, "style": {"fill": "#FFC7CE"}}))
+    s.execute("home.conditionalFormat", json!({"range": "A2:A5", "rule": {"type": "expression", "formula": "=B2>0"}}))
         .unwrap();
     s.execute("data.validation", json!({"range": "C2:C5", "type": "custom", "formula1": "=D2>0"})).unwrap();
     s.execute("home.deleteRows", json!({"rows": "2:2"})).unwrap();
@@ -8058,7 +8058,7 @@ fn table_rename_renames_every_reference() {
     s.execute("formulas.defineName", json!({"name": "Tot", "refersTo": format!("=SUM({table}[v])")})).unwrap();
     s.execute(
         "home.conditionalFormat",
-        json!({"range": "F1:F3", "rule": {"type": "expression", "formula": format!("=COUNT({table}[v])>0")}, "style": {"fill": "#FFC7CE"}}),
+        json!({"range": "F1:F3", "rule": {"type": "expression", "formula": format!("=COUNT({table}[v])>0")}}),
     )
     .unwrap();
     s.execute("insert.pivotTable", json!({"source": table, "destination": "Sheet1!H3", "rows": ["k"], "values": ["v"]})).unwrap();
@@ -8094,8 +8094,8 @@ fn rules_moved_whole_or_left_in_place_keep_their_formulas() {
             .collect()
     };
     let rule = |s: &mut Session, range: &str, f: &str| {
-        s.execute("home.clearRules", json!({"whole": true})).ok();
-        s.execute("home.conditionalFormat", json!({"range": range, "rule": {"type": "expression", "formula": f}, "style": {"fill": "#FFC7CE"}}))
+        s.execute("home.clearRules", json!({})).ok();
+        s.execute("home.conditionalFormat", json!({"range": range, "rule": {"type": "expression", "formula": f}}))
             .unwrap();
     };
     let mut s = s();
@@ -8123,7 +8123,7 @@ fn rules_moved_whole_or_left_in_place_keep_their_formulas() {
     s.execute("sheet.activate", json!({"sheet": one})).ok();
     s.execute(
         "home.conditionalFormat",
-        json!({"range": "Sheet1!A2:A4", "rule": {"type": "expression", "formula": "=B2>0"}, "style": {"fill": "#FFC7CE"}}),
+        json!({"range": "Sheet1!A2:A4", "rule": {"type": "expression", "formula": "=B2>0"}}),
     )
     .unwrap();
     s.execute("edit.cut", json!({"range": "Sheet1!A2:A4"})).unwrap();
@@ -8147,10 +8147,10 @@ fn rules_moved_whole_or_left_in_place_keep_their_formulas() {
 #[test]
 fn a_cut_moves_the_rules_its_cells_hold_at_paste() {
     let mut s = s();
-    s.execute("home.conditionalFormat", json!({"range": "A1:A3", "rule": {"type": "expression", "formula": "=A1>0"}, "style": {"fill": "#FFC7CE"}}))
+    s.execute("home.conditionalFormat", json!({"range": "A1:A3", "rule": {"type": "expression", "formula": "=A1>0"}}))
         .unwrap();
     s.execute("edit.cut", json!({"range": "A1:A3"})).unwrap();
-    s.execute("home.clearRules", json!({"whole": true})).unwrap();
+    s.execute("home.clearRules", json!({})).unwrap();
     s.execute("data.validation", json!({"range": "A1:A3", "type": "custom", "formula1": "=A1>0"})).unwrap();
     s.execute("edit.paste", json!({"at": "D1"})).unwrap();
     let sh = &s.doc().unwrap().wb.sheets[0];
@@ -8164,7 +8164,7 @@ fn a_cut_moves_the_rules_its_cells_hold_at_paste() {
 #[test]
 fn a_cut_pasted_after_its_sheet_is_renamed_moves_its_rules() {
     let mut s = s();
-    s.execute("home.conditionalFormat", json!({"range": "A1:A3", "rule": {"type": "expression", "formula": "=A1>0"}, "style": {"fill": "#FFC7CE"}}))
+    s.execute("home.conditionalFormat", json!({"range": "A1:A3", "rule": {"type": "expression", "formula": "=A1>0"}}))
         .unwrap();
     s.execute("data.validation", json!({"range": "A1:A3", "type": "custom", "formula1": "=A1>0"})).unwrap();
     s.execute("cell.set", json!({"cell": "B5", "input": "=A1"})).unwrap();
@@ -8230,7 +8230,7 @@ fn rules_rehost_from_the_top_left_of_all_their_ranges() {
         let mut s = super::tests::s();
         s.execute(
             "home.conditionalFormat",
-            json!({"range": "A1:A5,C10:C12", "rule": {"type": "expression", "formula": "=A1>0"}, "style": {"fill": "#FFC7CE"}}),
+            json!({"range": "A1:A5,C10:C12", "rule": {"type": "expression", "formula": "=A1>0"}}),
         )
         .unwrap();
         s.execute("data.validation", json!({"range": "A1:A5,E10:E12", "type": "custom", "formula1": "=A1>0"})).unwrap();
@@ -8255,7 +8255,7 @@ fn rules_rehost_from_the_top_left_of_all_their_ranges() {
 fn a_cut_is_not_transposed_or_tiled() {
     let mut s = s();
     s.execute("range.setValues", json!({"range": "A1:C1", "values": [[1, 2, 3]]})).unwrap();
-    s.execute("home.conditionalFormat", json!({"range": "A1:C1", "rule": {"type": "expression", "formula": "=A1>0"}, "style": {"fill": "#FFC7CE"}}))
+    s.execute("home.conditionalFormat", json!({"range": "A1:C1", "rule": {"type": "expression", "formula": "=A1>0"}}))
         .unwrap();
     s.execute("edit.cut", json!({"range": "A1:C1"})).unwrap();
     assert!(s.execute("edit.pasteSpecial", json!({"what": "all", "transpose": true, "at": "E1"})).is_err());
@@ -8275,7 +8275,7 @@ fn a_cut_is_not_transposed_or_tiled() {
 #[test]
 fn a_rule_follows_its_top_left_through_a_partial_cell_delete() {
     let mut s = s();
-    s.execute("home.conditionalFormat", json!({"range": "A1:C3", "rule": {"type": "expression", "formula": "=A1>0"}, "style": {"fill": "#FFC7CE"}}))
+    s.execute("home.conditionalFormat", json!({"range": "A1:C3", "rule": {"type": "expression", "formula": "=A1>0"}}))
         .unwrap();
     s.execute("data.validation", json!({"range": "A1:C3", "type": "custom", "formula1": "=A1<>B1"})).unwrap();
     s.execute("home.deleteCells", json!({"range": "A1", "shift": "up"})).unwrap();
@@ -8295,7 +8295,7 @@ fn a_rule_follows_its_top_left_through_a_partial_cell_delete() {
 #[test]
 fn a_moved_column_keeps_what_its_part_of_a_rule_reads() {
     let mut s = s();
-    s.execute("home.conditionalFormat", json!({"range": "B1:D1", "rule": {"type": "expression", "formula": "=A1>0"}, "style": {"fill": "#FFC7CE"}}))
+    s.execute("home.conditionalFormat", json!({"range": "B1:D1", "rule": {"type": "expression", "formula": "=A1>0"}}))
         .unwrap();
     s.execute("data.validation", json!({"range": "D2", "type": "custom", "formula1": "=D2>0"})).unwrap();
     s.execute("sheet.moveColumns", json!({"cols": "D:D", "before": 1})).unwrap();
