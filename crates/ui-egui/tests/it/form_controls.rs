@@ -689,7 +689,7 @@ fn assign_action_and_format_control_dialogs() {
         d.values.insert("params".into(), json!("{\"cell\": \"H2\", \"input\": \"cmd\"}"));
     }
     h.run_steps(2);
-    h.get_by_label("   OK   ").click();
+    h.get_by_label("OK").click();
     h.run_steps(2);
     assert!(h.state().dialog.is_none(), "{:?}", h.state().message);
     assert!(matches!(control(&h, ids.button).action, Some(lantern_grid_engine::model::ControlAction::Command { ref id, .. }) if id == "cell.set"));
@@ -715,7 +715,7 @@ fn assign_action_and_format_control_dialogs() {
         d.values.insert("link".into(), json!("$D$1"));
     }
     h.run_steps(2);
-    h.get_by_label("   OK   ").click();
+    h.get_by_label("OK").click();
     h.run_steps(2);
     let c = control(&h, ids.spin);
     assert_eq!((c.max, c.value, c.link.as_deref()), (40, 30, Some("$D$1")));

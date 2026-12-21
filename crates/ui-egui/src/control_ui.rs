@@ -243,7 +243,7 @@ pub fn question_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &m
                 p.insert(k.clone(), v.clone());
             }
         }
-        press_with(app, params, approval);
+        press_with(app, params, approval.as_deref());
     }
 }
 

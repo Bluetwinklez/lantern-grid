@@ -759,11 +759,12 @@ mod live_region_tests {
         let mut announced = Vec::new();
         // An Area may need a sizing pass before its contents are visible.
         for _ in 0..2 {
-            let out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+            let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
                 notice_bar(&mut app, ui);
                 crate::tabs::status_bar(&mut app, ui);
                 toast(&mut app, ui.ctx());
             });
+            out.textures_delta.clear();
             for (_, node) in out.platform_output.accesskit_update.expect("accessibility tree").nodes {
                 if node.live() == Some(Live::Polite) {
                     announced.extend(node.value().map(str::to_owned));

@@ -168,7 +168,8 @@ mod tests {
         let ctx = egui::Context::default();
         let frame = |app: &mut SheetApp| {
             let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1000.0, 500.0))), ..Default::default() };
-            let _ = ctx.run_ui(input, |ui| crate::tabs::sheet_tabs(app, ui));
+            let mut out = ctx.run_ui(input, |ui| crate::tabs::sheet_tabs(app, ui));
+            out.textures_delta.clear();
         };
         frame(&mut app);
 

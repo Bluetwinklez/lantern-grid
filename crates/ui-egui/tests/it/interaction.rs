@@ -1039,7 +1039,7 @@ fn data_analysis_form_keeps_ok_on_screen_in_a_short_window() {
     h.state_mut().dialog.as_mut().unwrap().values.insert("distribution".into(), json!("patterned"));
     h.run_steps(4);
     // OK's label is padded; a button clipped off the window has no node at all.
-    let ok = h.query_by_label("   OK   ").map(|n| n.rect());
+    let ok = h.query_by_label("OK").map(|n| n.rect());
     assert!(ok.is_some_and(|r| r.bottom() <= 600.0), "OK at {ok:?} in a 600-point window");
     let output = h.query_by_label("New Worksheet Ply:").map(|n| n.rect());
     assert!(output.is_some_and(|r| r.bottom() <= 600.0), "the output options at {output:?}");
@@ -1290,7 +1290,7 @@ fn solver_reset_all_and_load_model_drop_the_old_models_options() {
         }
     }
     h.run_steps(2);
-    h.get_by_label("  Solve  ").click();
+    h.get_by_label("Solve").click();
     h.run_steps(2);
     assert_eq!(h.state().dialog.as_ref().map(|d| d.name.as_str()), Some("solverResults"), "{:?}", h.state().message);
     let saved = lantern_grid_engine::cmd::solver::saved_model(&h.state().session.active().unwrap().wb, 0).unwrap();
@@ -1322,7 +1322,7 @@ fn solver_options_go_with_the_solve() {
         h.state_mut().dialog.as_mut().unwrap().values.insert(k.into(), v);
     };
     put(&mut h, "maxEvaluations", json!("7"));
-    h.get_by_label(" Cancel ").click();
+    h.get_by_label("Cancel").click();
     h.run_steps(4);
     let d = h.state().dialog.as_ref().unwrap();
     assert_eq!((d.title.as_str(), d.values.get("maxEvaluations")), ("Solver Parameters", Some(&json!("20000"))));
@@ -1330,9 +1330,9 @@ fn solver_options_go_with_the_solve() {
     h.run_steps(4);
     put(&mut h, "requireBounds", json!(false));
     put(&mut h, "randomSeed", json!("11"));
-    h.get_by_label("  OK  ").click();
+    h.get_by_label("OK").click();
     h.run_steps(4);
-    h.get_by_label("  Solve  ").click();
+    h.get_by_label("Solve").click();
     h.run_steps(2);
     assert_eq!(h.state().dialog.as_ref().map(|d| d.name.as_str()), Some("solverResults"), "{:?}", h.state().message);
     assert!(matches!(value(&h, "A1"), Value::Number(v) if (v - 4.0).abs() < 1e-6));
@@ -1411,7 +1411,7 @@ fn solver_dialog_opened_in_its_options_shows_the_defaults_and_cancel_restores_th
     // Cancel restores them.
     put(&mut h, "randomSeed", json!("11"));
     put(&mut h, "requireBounds", json!(false));
-    h.get_by_label(" Cancel ").click();
+    h.get_by_label("Cancel").click();
     h.run_steps(4);
     assert_eq!(h.state().dialog.as_ref().unwrap().title, "Solver Parameters");
     assert_eq!((get(&h, "randomSeed"), get(&h, "requireBounds")), (Some(json!("0")), Some(json!(true))));
@@ -1424,7 +1424,7 @@ fn solver_dialog_opened_in_its_options_shows_the_defaults_and_cancel_restores_th
     h.run_steps(2);
     assert_eq!((h.state().dialog.as_ref().unwrap().title.as_str(), get(&h, "maxEvaluations")), ("Solver Parameters", Some(json!("20000"))));
     // The next Solve uses the defaults.
-    h.get_by_label("  Solve  ").click();
+    h.get_by_label("Solve").click();
     h.run_steps(2);
     assert_eq!(h.state().dialog.as_ref().map(|d| d.name.as_str()), Some("solverResults"), "{:?}", h.state().message);
     let saved = lantern_grid_engine::cmd::solver::saved_model(&h.state().session.active().unwrap().wb, 0).unwrap();

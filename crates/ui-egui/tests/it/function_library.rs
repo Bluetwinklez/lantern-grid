@@ -242,7 +242,7 @@ fn insert_function_has_its_title_and_a_working_category_list() {
     // OK starts the formula. The function counts as recently used once the formula is entered,
     // not before (the edit may still be cancelled, or there may be no cell to edit).
     pick(&mut h, &row("XLOOKUP", "Lookup & Reference"));
-    click(&mut h, "   OK   ");
+    click(&mut h, "OK");
     assert_eq!(editor_text(&h).as_deref(), Some("=XLOOKUP("));
     assert_ne!(h.state().session.prefs.recent_functions[0], "XLOOKUP");
 }
