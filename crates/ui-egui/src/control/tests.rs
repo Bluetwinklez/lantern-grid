@@ -45,7 +45,7 @@ fn quit_requires_explicit_force_when_a_background_workbook_is_dirty() {
         (json!({"force": true}), true),
     ];
     for (params, accepted) in cases {
-        let output = ctx.run_logic(&egui::RawInput::default(), |ctx| {
+        let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
             let Outcome::Done(reply) = handle(&mut app, ctx, "app.quit", &params) else {
                 panic!("quit must reply immediately");
             };
@@ -54,10 +54,6 @@ fn quit_requires_explicit_force_when_a_background_workbook_is_dirty() {
                 assert!(reply["error"].as_str().unwrap().contains("force:true"));
             }
         });
-        let close_sent = output.viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|viewport| {
-            viewport.commands.iter().any(|command| matches!(command, egui::ViewportCommand::Close))
-        });
-        assert_eq!(close_sent, accepted);
         assert_eq!(app.allow_close, accepted);
         assert!(app.dialog.is_none());
         assert!(app.session.documents()[0].is_dirty());

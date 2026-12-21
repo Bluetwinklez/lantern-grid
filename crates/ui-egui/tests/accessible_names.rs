@@ -17,7 +17,7 @@ fn every_button_in_the_main_window_has_a_non_empty_name() {
     let buttons: Vec<_> = h.query_all_by_role(Role::Button).collect();
     assert!(!buttons.is_empty(), "expected buttons in the main window");
     for button in &buttons {
-        let name = button.accesskit_node().name().unwrap_or_default();
+        let name = button.accesskit_node().label().unwrap_or_default();
         assert!(!name.trim().is_empty(), "button has an empty accessible name: {:?}", button.accesskit_node().role());
     }
 
@@ -26,7 +26,7 @@ fn every_button_in_the_main_window_has_a_non_empty_name() {
     }
 
     for checkbox in h.query_all_by_role(Role::CheckBox) {
-        let name = checkbox.accesskit_node().name().unwrap_or_default();
+        let name = checkbox.accesskit_node().label().unwrap_or_default();
         assert!(!name.trim().is_empty(), "checkbox has an empty accessible name");
     }
 }
@@ -41,7 +41,7 @@ fn widget_buttons_expose_descriptive_accessible_names() {
     });
     h.run_steps(2);
 
-    let names: Vec<String> = h.query_all_by_role(Role::Button).map(|n| n.accesskit_node().name().unwrap_or_default()).collect();
+    let names: Vec<String> = h.query_all_by_role(Role::Button).map(|n| n.accesskit_node().label().unwrap_or_default()).collect();
     assert_eq!(names.len(), 4, "expected 4 buttons, got {names:?}");
     for name in &names {
         assert!(!name.trim().is_empty(), "empty button name in {names:?}");
