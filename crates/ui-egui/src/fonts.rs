@@ -201,6 +201,87 @@ fn file_faces(data: &[u8]) -> Vec<(u32, String, Vec<String>, String)> {
         .collect()
 }
 
+/// A collection header naming more faces than this is treated as damaged by the scan.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_SCAN_FACES: u32 = 256;
+
+/// The scan reads at most this much of a face's `name` table.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_NAME_TABLE: u32 = 1 << 20;
+
+/// Reads exactly `len` bytes at `offset`, counting them for the tests.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_at(file: &mut std::fs::File, offset: u64, len: usize) -> Option<Vec<u8>> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    file.seek(SeekFrom::Start(offset)).ok()?;
+    let mut buf = vec![0u8; len];
+    file.read_exact(&mut buf).ok()?;
+    #[cfg(test)]
+    SCAN_BYTES.with(|count| count.set(count.get() + len));
+    Some(buf)
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+thread_local! {
+    static SCAN_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn be_u16(b: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn be_u32(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?))
+}
+
+/// The `name` table of the face whose table directory starts at `offset`, wrapped in a minimal
+/// one-table font (a table directory and the `name` table): all [`file_faces`] needs.
+#[cfg(not(target_arch = "wasm32"))]
+fn name_only_font(file: &mut std::fs::File, offset: u64) -> Option<Vec<u8>> {
+    let header = read_at(file, offset, 12)?;
+    let tables = be_u16(&header, 4)? as usize;
+    let dir = read_at(file, offset + 12, tables * 16)?;
+    let (name_offset, name_len) = dir.chunks_exact(16).find(|r| &r[0..4] == b"name").and_then(|r| Some((be_u32(r, 8)?, be_u32(r, 12)?)))?;
+    let name_len = name_len.min(MAX_NAME_TABLE);
+    let name = read_at(file, u64::from(name_offset), name_len as usize)?;
+    let mut font: Vec<u8> = Vec::with_capacity(28 + name.len());
+    font.extend(0x0001_0000u32.to_be_bytes());
+    for x in [1u16, 16, 0, 0] {
+        font.extend(x.to_be_bytes());
+    }
+    font.extend(b"name");
+    font.extend(0u32.to_be_bytes());
+    font.extend(28u32.to_be_bytes());
+    font.extend(name_len.to_be_bytes());
+    font.extend(name);
+    Some(font)
+}
+
+/// Every face of the font file at `path`, as [`file_faces`] gives them, reading only each face's
+/// table directory and `name` table rather than the whole file. Damaged files yield nothing.
+#[cfg(not(target_arch = "wasm32"))]
+fn scan_file_faces(path: &std::path::Path) -> Vec<(u32, String, Vec<String>, String)> {
+    let Ok(mut file) = std::fs::File::open(path) else { return Vec::new() };
+    let Some(head) = read_at(&mut file, 0, 12) else { return Vec::new() };
+    let offsets: Vec<u64> = if &head[0..4] == b"ttcf" {
+        let Some(count) = be_u32(&head, 8).filter(|n| *n <= MAX_SCAN_FACES) else { return Vec::new() };
+        let Some(table) = read_at(&mut file, 12, count as usize * 4) else { return Vec::new() };
+        table.chunks_exact(4).filter_map(|c| be_u32(c, 0)).map(u64::from).collect()
+    } else {
+        vec![0]
+    };
+    let mut out = Vec::new();
+    for (i, offset) in offsets.into_iter().enumerate() {
+        let Some(font) = name_only_font(&mut file, offset) else { continue };
+        if let Some((_, family, names, style)) = file_faces(&font).into_iter().next() {
+            out.push((i as u32, family, names, style));
+        }
+    }
+    out
+}
+
 /// Catalog every face under `dirs`, recursing into subfolders. A folder reached twice (through a
 /// symlink) is read once, so a link back to a parent ends the walk.
 #[cfg(not(target_arch = "wasm32"))]
@@ -227,8 +308,7 @@ pub fn scan_dirs(dirs: &[PathBuf]) -> Vec<Face> {
             if !is_font || std::fs::metadata(&path).map(|m| m.len() > MAX_FONT_FILE).unwrap_or(true) {
                 continue;
             }
-            let Some(data) = read_font(&path) else { continue };
-            for (index, family, names, style) in file_faces(&data) {
+            for (index, family, names, style) in scan_file_faces(&path) {
                 out.push(Face { family, names, path: path.clone(), index, weight: style_weight(&style), italic: style_italic(&style) });
             }
         }
@@ -505,6 +585,59 @@ mod tests {
         assert_eq!(faces[0].weight, 300.0, "“Light” reads as weight 300");
         assert!(!faces[0].italic);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_scan_reads_only_the_table_directory_and_name_table() {
+        let dir = std::env::temp_dir().join(format!("lantern-grid-fonts-bounded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let data = epaint_default_fonts::UBUNTU_LIGHT;
+        std::fs::write(dir.join("Ubuntu-Light.ttf"), data).expect("write");
+        let reads_before = READ_ATTEMPTS.with(std::cell::Cell::get);
+        let bytes_before = SCAN_BYTES.with(std::cell::Cell::get);
+        let faces = scan_dirs(std::slice::from_ref(&dir));
+        let scanned = SCAN_BYTES.with(std::cell::Cell::get) - bytes_before;
+        assert_eq!(faces.iter().map(|f| f.family.as_str()).collect::<Vec<_>>(), ["Ubuntu"]);
+        assert_eq!(faces[0].weight, 300.0);
+        assert_eq!(READ_ATTEMPTS.with(std::cell::Cell::get), reads_before, "no whole-file read");
+        assert!(scanned > 0 && scanned < data.len() / 4, "read {scanned} of {} bytes", data.len());
+        // The bounded read finds what a whole-file parse finds.
+        let whole: Vec<String> = file_faces(data).into_iter().map(|(_, family, ..)| family).collect();
+        assert_eq!(whole, ["Ubuntu"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_bounded_scan_reads_every_face_of_a_collection() {
+        // A two-face collection whose faces share one name table.
+        let single = font_with_names(&[(EN, 1, "Pair"), (EN, 2, "Bold")]);
+        let name = &single[28..];
+        let mut ttc: Vec<u8> = b"ttcf".to_vec();
+        ttc.extend(0x0001_0000u32.to_be_bytes());
+        ttc.extend(2u32.to_be_bytes());
+        ttc.extend(20u32.to_be_bytes());
+        ttc.extend(48u32.to_be_bytes());
+        let name_at: u32 = 20 + 28 + 28;
+        for _ in 0..2 {
+            ttc.extend(0x0001_0000u32.to_be_bytes());
+            for x in [1u16, 16, 0, 0] {
+                ttc.extend(x.to_be_bytes());
+            }
+            ttc.extend(b"name");
+            ttc.extend(0u32.to_be_bytes());
+            ttc.extend(name_at.to_be_bytes());
+            ttc.extend((name.len() as u32).to_be_bytes());
+        }
+        ttc.extend(name);
+        let path = std::env::temp_dir().join(format!("lantern-grid-fonts-pair-{}.ttc", std::process::id()));
+        std::fs::write(&path, &ttc).expect("write");
+        let faces = scan_file_faces(&path);
+        assert_eq!(faces.iter().map(|(i, family, _, style)| (*i, family.as_str(), style.as_str())).collect::<Vec<_>>(), [(0, "Pair", "Bold"), (1, "Pair", "Bold")]);
+        assert!(scan_file_faces(&path.with_extension("missing")).is_empty());
+        let _ = std::fs::remove_file(&path);
     }
 
     #[cfg(unix)]
