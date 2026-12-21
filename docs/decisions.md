@@ -200,3 +200,29 @@ wants the formula types it into the cell again.
 as Excel does, and the cached value is saved with the file like any other formula result. The
 folder can name the user account (`C:\Users\<name>\…`). Before sharing a workbook whose path
 should stay private, delete those formulas. The value is empty until the workbook has a file.
+
+## Multithreaded recalculation (plan, step 1 of 3)
+
+Recalculation runs on one thread: `Calc::run` evaluates the dirty formulas in dependency order,
+with on-demand evaluation for references only known at run time. The plan splits it in three
+steps, each its own change, and each must give the same values as the single-threaded pass on the
+test corpus.
+
+1. **Dependency partition (done).** `Graph::independent_groups` (`crates/calc/src/recalc/partition.rs`)
+   splits the formulas into groups no formula of another group reads, by union-find over the
+   graph's reverse index. Reading the same constant cells does not link two formulas: constants
+   are not written during a pass. Formulas whose precedents are dynamic (INDIRECT, OFFSET, names,
+   structured references, volatile and unknown functions), spill anchors (a spill can grow onto
+   cells another group reads) and every formula linked to either go to one serial group. Nothing
+   evaluates in parallel yet.
+2. **Parallel evaluation behind a flag.** When the flag is on and a full recalculation has at
+   least two independent groups above a size threshold, each group is evaluated on its own
+   worker (scoped threads over a shared read-only workbook; results written back after the
+   join, in key order), then the serial group runs as today. A group whose formula produces an
+   array it did not produce before, or touches a cell outside its group, abandons its results and
+   the whole pass falls back to the serial order. The workspace declares `rayon` but no crate uses
+   it; step 2 uses `std::thread::scope` unless measurements show a pool is needed.
+3. **Default on** after CI has run the flag on for a soak period with the equality tests green.
+
+Excel's own "multi-threaded calculation" option also has a thread count; that setting would come
+with step 3.

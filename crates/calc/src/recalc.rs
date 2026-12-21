@@ -31,7 +31,10 @@ fn index_spills<'a>(batch: usize, on_sheet: usize, areas: impl ExactSizeIterator
 }
 
 mod graph;
+mod partition;
 mod pass_host;
+
+pub use partition::Partition;
 
 #[cfg(test)]
 use graph::Intervals;
