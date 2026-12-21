@@ -172,12 +172,17 @@
         <RegistryValue Root="HKMU" Key="Software\Classes\LanternGrid.TextData" Value="Lantern Grid Text Data" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\LanternGrid.TextData\DefaultIcon" Value="&quot;[#LanternGridExe]&quot;,0" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\LanternGrid.TextData\shell\open\command" Value="&quot;[#LanternGridExe]&quot; &quot;%1&quot;" Type="string" />
+        <!-- Most .json files are not workbooks: Open with names them JSON Document, not a Lantern
+             Grid workbook (as macOS does). .lgrid and .scjson keep the workbook type. -->
+        <RegistryValue Root="HKMU" Key="Software\Classes\LanternGrid.JsonData" Value="JSON Document" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\LanternGrid.JsonData\DefaultIcon" Value="&quot;[#LanternGridExe]&quot;,0" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\LanternGrid.JsonData\shell\open\command" Value="&quot;[#LanternGridExe]&quot; &quot;%1&quot;" Type="string" />
 
         <!-- "Open with": Windows reads only the value names under OpenWithProgids; the data is
              ignored (WiX rejects an empty Value, so it repeats the ProgId). -->
         <RegistryValue Root="HKMU" Key="Software\Classes\.lgrid\OpenWithProgids" Name="LanternGrid.NativeWorkbook" Value="LanternGrid.NativeWorkbook" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\.scjson\OpenWithProgids" Name="LanternGrid.NativeWorkbook" Value="LanternGrid.NativeWorkbook" Type="string" />
-        <RegistryValue Root="HKMU" Key="Software\Classes\.json\OpenWithProgids" Name="LanternGrid.NativeWorkbook" Value="LanternGrid.NativeWorkbook" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.json\OpenWithProgids" Name="LanternGrid.JsonData" Value="LanternGrid.JsonData" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\.xlsx\OpenWithProgids" Name="LanternGrid.Workbook" Value="LanternGrid.Workbook" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\.xlsm\OpenWithProgids" Name="LanternGrid.Workbook" Value="LanternGrid.Workbook" Type="string" />
         <!-- .xlsb and .ods are imported (data only) into a new workbook that saves as .xlsx. -->
@@ -191,7 +196,7 @@
         <RegistryValue Root="HKMU" Key="Software\Lantern Grid\Capabilities" Name="ApplicationDescription" Value="Open-source spreadsheet for .lgrid, .xlsx, CSV and TSV files" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Lantern Grid\Capabilities\FileAssociations" Name=".lgrid" Value="LanternGrid.NativeWorkbook" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Lantern Grid\Capabilities\FileAssociations" Name=".scjson" Value="LanternGrid.NativeWorkbook" Type="string" />
-        <RegistryValue Root="HKMU" Key="Software\Lantern Grid\Capabilities\FileAssociations" Name=".json" Value="LanternGrid.NativeWorkbook" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Lantern Grid\Capabilities\FileAssociations" Name=".json" Value="LanternGrid.JsonData" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Lantern Grid\Capabilities\FileAssociations" Name=".xlsx" Value="LanternGrid.Workbook" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Lantern Grid\Capabilities\FileAssociations" Name=".xlsm" Value="LanternGrid.Workbook" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Lantern Grid\Capabilities\FileAssociations" Name=".csv" Value="LanternGrid.TextData" Type="string" />

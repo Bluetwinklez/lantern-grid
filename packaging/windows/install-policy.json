@@ -189,9 +189,27 @@
     ],
     [
       "-1",
+      "Software\\Classes\\LanternGrid.JsonData",
+      "",
+      "JSON Document"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\LanternGrid.JsonData\\DefaultIcon",
+      "",
+      "\"[#LanternGridExe]\",0"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\LanternGrid.JsonData\\shell\\open\\command",
+      "",
+      "\"[#LanternGridExe]\" \"%1\""
+    ],
+    [
+      "-1",
       "Software\\Classes\\.json\\OpenWithProgids",
-      "LanternGrid.NativeWorkbook",
-      "LanternGrid.NativeWorkbook"
+      "LanternGrid.JsonData",
+      "LanternGrid.JsonData"
     ],
     [
       "-1",
@@ -209,7 +227,7 @@
       "-1",
       "Software\\Lantern Grid\\Capabilities\\FileAssociations",
       ".json",
-      "LanternGrid.NativeWorkbook"
+      "LanternGrid.JsonData"
     ]
   ],
   "mode": "dualScope"

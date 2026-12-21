@@ -680,6 +680,32 @@ mod packaging_tests {
             assert!(FileKind::from_path(&format!("book.{ext}")).is_some(), "Lantern Grid doesn't open .{ext}");
         }
     }
+
+    /// Windows Open with offers a `.json` file as a JSON Document, not as a Lantern Grid
+    /// workbook (most JSON files are not workbooks), and the installer policy agrees; `.lgrid`
+    /// and `.scjson` keep the workbook type. Linux no longer claims every JSON file.
+    #[test]
+    fn json_files_are_not_offered_as_workbooks() {
+        let wxs = include_str!("../../../packaging/windows/lantern-grid.wxs");
+        let policy = include_str!("../../../packaging/windows/install-policy.json");
+        let desktop = include_str!("../../../packaging/linux/io.github.bluetwinklez.lantern-grid.desktop");
+        let prog_id = |ext: &str| {
+            let key = format!("Key=\"Software\\Classes\\.{ext}\\OpenWithProgids\"");
+            wxs.lines()
+                .find(|l| l.contains(&key))
+                .and_then(|l| l.split_once("Name=\""))
+                .and_then(|(_, rest)| rest.split_once('"'))
+                .map(|(name, _)| name.to_string())
+        };
+        assert_eq!(prog_id("json").as_deref(), Some("LanternGrid.JsonData"));
+        assert_eq!(prog_id("scjson").as_deref(), Some("LanternGrid.NativeWorkbook"));
+        assert_eq!(prog_id("lgrid").as_deref(), Some("LanternGrid.NativeWorkbook"));
+        assert!(wxs.contains("Key=\"Software\\Classes\\LanternGrid.JsonData\" Value=\"JSON Document\""));
+        assert!(wxs.contains("Name=\".json\" Value=\"LanternGrid.JsonData\""));
+        assert!(policy.contains("\"LanternGrid.JsonData\"") && policy.contains("\"JSON Document\""));
+        let mime = desktop.lines().find(|l| l.starts_with("MimeType=")).unwrap_or("");
+        assert!(mime.contains("application/x-lantern-grid;") && !mime.contains("application/json;"), "{mime}");
+    }
 }
 
 #[cfg(test)]
