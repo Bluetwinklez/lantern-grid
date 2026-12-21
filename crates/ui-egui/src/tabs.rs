@@ -106,10 +106,14 @@ fn tab_split_handle(app: &mut SheetApp, ui: &mut Ui, split: Rect, bar: (f32, f32
     if resp.hovered() || resp.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
-    if resp.dragged()
-        && let Some(p) = resp.interact_pointer_pos()
-    {
-        app.grid.tab_shares.insert(uid, dragged_share(p.x - SPLIT_WIDTH / 2.0, bar, right));
+    let step = app.grid.tab_split_step.take().filter(|&(document, _)| document == uid);
+    let target = if resp.dragged() {
+        resp.interact_pointer_pos().map(|p| p.x - SPLIT_WIDTH / 2.0)
+    } else {
+        step.map(|(_, points)| split.left() + points)
+    };
+    if let Some(x) = target {
+        app.grid.tab_shares.insert(uid, dragged_share(x, bar, right));
         ui.ctx().request_repaint();
     }
     let color = if resp.hovered() || resp.dragged() { t.text_dim } else { t.text_disabled };
@@ -164,6 +168,9 @@ pub fn sheet_tabs(app: &mut SheetApp, ui: &mut Ui) {
     // File › Options › Advanced › Display options for this workbook (#3101): with neither the
     // sheet tabs nor the horizontal scroll bar, the bar isn't there at all.
     let view = app.session.active().map(|d| d.wb.view).unwrap_or_default();
+    if !view.show_sheet_tabs || !view.show_horizontal_scroll || app.session.active().is_none() {
+        app.grid.tab_split_step = None;
+    }
     if !view.show_sheet_tabs && !view.show_horizontal_scroll {
         return;
     }
@@ -548,6 +555,15 @@ pub fn status_bar(app: &mut SheetApp, ui: &mut Ui) {
                     let selecting = matches!(app.grid.drag, crate::grid::Drag::Select | crate::grid::Drag::Rows(_) | crate::grid::Drag::Cols(_))
                         && ui.input(|i| i.pointer.any_down());
                     let stats = selection_statistics(app, ui.ctx(), selecting);
+                    // One stable node announces the whole summary, including statistics hidden by
+                    // a narrow window. The visible labels keep their individual copy actions.
+                    if !selecting && !stats.is_empty() {
+                        ui.ctx().accesskit_node_builder(ui.scope_id().with("selection_statistics"), |node| {
+                            node.set_role(egui::accesskit::Role::Label);
+                            node.set_value(stats.join(", "));
+                            node.set_live(egui::accesskit::Live::Polite);
+                        });
+                    }
                     let font = theme::ui_font(12.5);
                     let widths: Vec<f32> = stats.iter().map(|p| ui.painter().layout_no_wrap(p.clone(), font.clone(), t.text_dim).size().x).collect();
                     // Each label is followed by egui's automatic item spacing as well as the

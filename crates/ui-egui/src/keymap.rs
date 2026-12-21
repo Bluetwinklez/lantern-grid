@@ -270,6 +270,7 @@ fn lookup_control_alt_shortcuts(ctx: LookupContext) -> Option<Shortcut> {
         F9 if ctrl_alt => run("formulas.calculateNow"),
         // Python in cells (Cmd+Option on macOS too).
         P if ctrl_alt && s => Shortcut::PythonMode,
+        P if ctrl_alt => Shortcut::Dialog("commandSearch", json!({})),
         R if ctrl_alt && mac => run("view.collapseRibbon"),
         Num0 if ctrl_alt && mac => borders("outside"),
         Minus if ctrl_alt && mac => borders("none"),

@@ -37,6 +37,7 @@ const TOOLTIP_SHORTCUTS: &[(&str, &str, &str)] = &[
     // system fonts; elsewhere the Windows spelling avoids a glyph no bundled face has.
     ("Show Formulas", "⌃`", "Ctrl+`"),
     ("Python Mode", "⌘⌥⇧P", "Ctrl+Alt+Shift+P"),
+    ("Search commands", "⌘⌥P", "Ctrl+Alt+P"),
 ];
 
 /// The shortcut a ribbon tooltip shows after `tip`, for this platform (`mac`).
@@ -669,7 +670,11 @@ pub fn toast(app: &mut SheetApp, ctx: &egui::Context) {
         |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_max_width(320.0);
-                ui.label(msg);
+                let label = ui.label(&msg);
+                label.ctx.accesskit_node_builder(label.id, |node| {
+                    node.set_value(msg);
+                    node.set_live(egui::accesskit::Live::Polite);
+                });
             });
         },
     );
@@ -703,7 +708,11 @@ pub fn notice_bar(app: &mut SheetApp, ui: &mut Ui) {
                 border,
             );
             ui.add_space(6.0);
-            ui.label(egui::RichText::new(&notice.text).font(theme::ui_font(12.5)).color(t.text));
+            let label = ui.label(egui::RichText::new(&notice.text).font(theme::ui_font(12.5)).color(t.text));
+            label.ctx.accesskit_node_builder(label.id, |node| {
+                node.set_value(notice.text.as_str());
+                node.set_live(egui::accesskit::Live::Polite);
+            });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if icon_button(ui, Icon::Close, t.text_dim, "Dismiss", vec2(20.0, 20.0)).clicked() {
                     dismiss = true;
@@ -721,6 +730,49 @@ pub fn notice_bar(app: &mut SheetApp, ui: &mut Ui) {
     }
     if dismiss {
         app.notice = None;
+    }
+}
+
+#[cfg(test)]
+mod live_region_tests {
+    use super::*;
+    use egui::accesskit::Live;
+    use serde_json::json;
+
+    #[test]
+    fn toast_notice_and_selection_statistics_are_live_regions() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 500.0));
+        let mut session = lantern_grid_engine::Session::new();
+        session.new_workbook();
+        let mut app = SheetApp::new(session, Default::default());
+        app.ui.language = crate::i18n::Language::En;
+        app.grid.rect = Some(screen);
+        app.run("cell.set", json!({"cell": "A1", "input": "2"})).unwrap();
+        app.run("cell.set", json!({"cell": "A2", "input": "3"})).unwrap();
+        app.run("selection.set", json!({"range": "A1:A2"})).unwrap();
+        app.session.prefs.status_bar.sum = true;
+        app.toast = Some(("Test toast".into(), crate::now_ms()));
+        app.notice = Some(crate::Notice { text: "Test notice".into(), kind: crate::NoticeKind::Info, action: None });
+
+        let mut announced = Vec::new();
+        // An Area may need a sizing pass before its contents are visible.
+        for _ in 0..2 {
+            let out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+                notice_bar(&mut app, ui);
+                crate::tabs::status_bar(&mut app, ui);
+                toast(&mut app, ui.ctx());
+            });
+            for (_, node) in out.platform_output.accesskit_update.expect("accessibility tree").nodes {
+                if node.live() == Some(Live::Polite) {
+                    announced.extend(node.value().map(str::to_owned));
+                }
+            }
+        }
+        assert!(announced.iter().any(|text| text == "Test toast"));
+        assert!(announced.iter().any(|text| text == "Test notice"));
+        assert!(announced.iter().any(|text| text.contains("Sum: 5")));
     }
 }
 
@@ -789,8 +841,8 @@ mod tooltip_shortcut_tests {
         assert_eq!(tooltip_shortcut("Filter", false), Some("Ctrl+Shift+L"));
         assert_eq!(tooltip_shortcut("Bold", true), Some("⌘B"));
         assert_eq!(tooltip_shortcut("Filter", true), Some("⌘⇧F"));
-        // Search commands has no shortcut of its own (Ctrl+Shift+Space selects all).
-        assert_eq!(tooltip_shortcut("Search commands", false), None);
+        assert_eq!(tooltip_shortcut("Search commands", false), Some("Ctrl+Alt+P"));
+        assert_eq!(tooltip_shortcut("Search commands", true), Some("⌘⌥P"));
         for (name, mac, other) in super::TOOLTIP_SHORTCUTS {
             assert!(!other.contains(['⌘', '⇧', '⌥']), "{name}: {other}");
             assert!(mac.starts_with('⌘') || mac.starts_with('⌃'), "{name}: {mac}");
