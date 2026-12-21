@@ -181,7 +181,7 @@ fn title_bar_button(h: &mut egui_kittest::Harness<'static, SheetApp>, name: &str
         h.run_steps(3);
         // The button's accessible label carries its tooltip, so the node found may be the button
         // itself rather than a tooltip at the pointer: aim at the node.
-        if let Some(node) = h.query_by_label_contains(&tip) {
+        if let Some(node) = h.query_all_by_label_contains(&tip).min_by(|a, b| a.rect().center().y.total_cmp(&b.rect().center().y)) {
             return node.rect().center();
         }
         x += 6.0;
