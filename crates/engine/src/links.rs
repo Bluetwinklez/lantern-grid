@@ -82,11 +82,52 @@ pub fn classify(target: &str) -> LinkKind {
         return LinkKind::Internal(t.to_string());
     }
     let lower = scheme.to_ascii_lowercase();
+    if lower == "mailto"
+        && let Some(field) = unknown_mailto_field(rest)
+    {
+        return LinkKind::Refused(format!(
+            "E-mail links may only fill in subject, body, cc and bcc; this one also sets \"{field}\" and isn't opened."
+        ));
+    }
     if ALLOWED.contains(&lower.as_str()) && !rest.trim().is_empty() {
         LinkKind::External(t.to_string())
     } else {
         LinkKind::Refused(format!("Links of type \"{lower}:\" aren't opened. Only http, https and mailto links are allowed."))
     }
+}
+
+/// Fields a `mailto:` link may fill in. Anything else (an attachment, say, which some mail
+/// programs accept) is refused rather than handed to the system.
+const MAILTO_FIELDS: [&str; 4] = ["subject", "body", "cc", "bcc"];
+
+/// The first header of a `mailto:` address's query (`?subject=…&attach=…`) that is not in
+/// [`MAILTO_FIELDS`], percent-decoded and lower-cased, or `None` when every one is allowed.
+fn unknown_mailto_field(rest: &str) -> Option<String> {
+    let (_, query) = rest.split_once('?')?;
+    query.split(['&', ';']).filter(|pair| !pair.is_empty()).find_map(|pair| {
+        let key = percent_decode_lossy(pair.split_once('=').map_or(pair, |(k, _)| k)).trim().to_ascii_lowercase();
+        (!MAILTO_FIELDS.contains(&key.as_str())).then_some(key)
+    })
+}
+
+/// `%XX` escapes decoded (invalid ones kept as written), as UTF-8 with replacement characters.
+fn percent_decode_lossy(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        if b[i] == b'%'
+            && let (Some(h), Some(l)) = (b.get(i + 1).copied().and_then(hex), b.get(i + 2).copied().and_then(hex))
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// The link of a cell: the one stored with it, or, for a cell whose formula is `HYPERLINK(target, …)`,
@@ -161,6 +202,32 @@ mod tests {
         ] {
             assert!(matches!(classify(bad), LinkKind::Refused(_)), "{bad:?} -> {:?}", classify(bad));
         }
+    }
+
+    /// A `mailto:` link may fill in subject, body, cc and bcc, and nothing else: a header such
+    /// as an attachment (however it is spelled or escaped) keeps the link from opening.
+    #[test]
+    fn mailto_links_only_fill_in_known_fields() {
+        for ok in [
+            "mailto:a@b.example",
+            "mailto:a@b.example?subject=Hi",
+            "mailto:a@b.example?Subject=Hi&BODY=x%20y&cc=c@d.example&bcc=e@f.example",
+            "mailto:?subject=Hi&body=",
+            "mailto:a@b.example?",
+        ] {
+            assert!(matches!(classify(ok), LinkKind::External(_)), "{ok} -> {:?}", classify(ok));
+        }
+        for bad in [
+            "mailto:a@b.example?attach=C:/secret.txt",
+            "mailto:a@b.example?subject=Hi&attachment=/etc/passwd",
+            "mailto:a@b.example?%61ttach=x",
+            "MAILTO:a@b.example?subject=x;Attach=y",
+            "mailto:a@b.example?in-reply-to=x",
+        ] {
+            assert!(matches!(classify(bad), LinkKind::Refused(_)), "{bad} -> {:?}", classify(bad));
+        }
+        // Other schemes keep their query strings.
+        assert!(matches!(classify("https://a.example/?attach=1"), LinkKind::External(_)));
     }
 
     #[test]

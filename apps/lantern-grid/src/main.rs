@@ -645,6 +645,8 @@ fn main() -> eframe::Result<()> {
     // where the event loop returns this is also the end of a clean exit. `finish_once` makes the
     // second of the two calls a no-op, so a successor's record is never touched.
     nightly_session::finish_once(&session_watch, nightly_notice_shown);
+    // The control token is good only for this run: its file goes with it.
+    control_server::forget_token_file();
     result
 }
 

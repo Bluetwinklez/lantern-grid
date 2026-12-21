@@ -569,6 +569,22 @@ fn control_token_file_is_private() {
     std::fs::remove_file(&path).unwrap();
 }
 
+/// The app's token file goes when the app exits, unless another run has replaced it since.
+#[test]
+fn control_token_file_is_removed_only_while_it_is_ours() {
+    // Unique port per run (and apart from `control_token_file_is_private`'s range).
+    let port = 20_000 + (std::process::id() % 19_000) as u16;
+    let Some(path) = crate::control_auth::token_path(port) else { return };
+    if crate::control_auth::write_token_file(port, "tok-a123456789abcdef").is_err() {
+        return; // no writable user folder on this machine
+    }
+    assert!(!crate::control_auth::remove_token_file(port, "tok-b123456789abcdef"), "another run's token stays");
+    assert!(path.exists());
+    assert!(crate::control_auth::remove_token_file(port, "tok-a123456789abcdef"));
+    assert!(!path.exists());
+    assert!(!crate::control_auth::remove_token_file(port, "tok-a123456789abcdef"), "nothing left to remove");
+}
+
 #[test]
 fn file_commands_without_a_file_fail() {
     let mut s = server();

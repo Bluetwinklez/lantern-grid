@@ -157,3 +157,14 @@ pub fn write_token_file(port: u16, token: &str) -> std::io::Result<PathBuf> {
     f.write_all(b"\n")?;
     Ok(path)
 }
+
+/// Removes the token file the app wrote for `port`, but only while it still holds `token`: a
+/// later app on the same port has replaced it with its own, which stays. `true` when it was
+/// removed. Called when the app exits, so a stale token doesn't outlive the run.
+pub fn remove_token_file(port: u16, token: &str) -> bool {
+    let Some(path) = token_path(port) else { return false };
+    match std::fs::read_to_string(&path) {
+        Ok(t) if t.trim() == token.trim() => std::fs::remove_file(&path).is_ok(),
+        _ => false,
+    }
+}

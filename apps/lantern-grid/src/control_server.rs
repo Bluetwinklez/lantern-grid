@@ -69,8 +69,23 @@ fn make_token(port: u16, chosen: Option<String>) -> std::io::Result<String> {
     getrandom::fill(&mut bytes).map_err(|e| std::io::Error::other(format!("no random numbers for the control token: {e}")))?;
     let token = control_auth::hex(&bytes);
     let path = control_auth::write_token_file(port, &token)?;
+    if let Ok(mut written) = WRITTEN_TOKEN.lock() {
+        *written = Some((port, token.clone()));
+    }
     eprintln!("lantern-grid: control channel on 127.0.0.1:{port}; its token is in {} (lantern-grid-cli reads it)", path.display());
     Ok(token)
+}
+
+/// The token file this run wrote (port and token), removed again by [`forget_token_file`].
+static WRITTEN_TOKEN: std::sync::Mutex<Option<(u16, String)>> = std::sync::Mutex::new(None);
+
+/// Removes the token file this run wrote, if another run hasn't replaced it since. Called when
+/// the app exits; a token the user chose was never written and stays theirs.
+pub fn forget_token_file() {
+    let written = WRITTEN_TOKEN.lock().ok().and_then(|mut w| w.take());
+    if let Some((port, token)) = written {
+        control_auth::remove_token_file(port, &token);
+    }
 }
 
 pub fn start(port: u16, chosen_token: Option<String>, ctx: egui::Context) -> std::io::Result<Receiver<ControlRequest>> {
