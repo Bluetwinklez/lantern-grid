@@ -566,8 +566,9 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Show" => "Mostrar",
         "Collapse dialog" => "Contraer diálogo",
         "Expand dialog" => "Expandir diálogo",
-        "This workbook has a PivotTable with a Distinct Count value field. In the .xlsx file it is stored as a plain Count plus a marker that only Lantern Grid reads, so Excel's Refresh turns it into a plain count." => {
-            "Este libro tiene una tabla dinámica con un campo de valor «Recuento distinto». En el archivo .xlsx se guarda como un Recuento normal con una marca que solo lee Lantern Grid; Actualizar en Excel lo convierte en un recuento normal."
+        "Save a Copy as Workbook (.xlsx)…" => "Guardar una copia como libro (.xlsx)…",
+        "This workbook has a pivot table with a Distinct Count value field. The .xlsx file stores the field as a plain Count with a marker that only Lantern Grid reads. Refreshing the pivot table in another app can show a plain count." => {
+            "Este libro tiene una tabla dinámica con un campo de valor «Recuento distinto». En el archivo .xlsx se guarda como un Recuento normal con una marca que solo lee Lantern Grid. Al actualizar la tabla dinámica en otra aplicación, puede mostrarse un recuento normal."
         }
         "Distinct Count" => "Recuento distinto",
         "A calculated field can't use Distinct Count." => "Un campo calculado no puede usar «Recuento distinto».",

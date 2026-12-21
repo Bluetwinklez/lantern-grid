@@ -665,8 +665,9 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Distinct Count" => "Počet různých",
         "Summarize by Distinct Count" => "Shrnout podle počtu různých",
         "A calculated field can't use Distinct Count." => "Počítané pole nemůže používat počet různých.",
-        "This workbook has a PivotTable with a Distinct Count value field. In the .xlsx file it is stored as a plain Count plus a marker that only Lantern Grid reads, so Excel's Refresh turns it into a plain count." => {
-            "Tento sešit obsahuje kontingenční tabulku s hodnotovým polem „Počet různých“. V souboru .xlsx se ukládá jako obyčejný Počet spolu se značkou, kterou čte jen Lantern Grid, takže Aktualizovat v Excelu z něj udělá obyčejný počet."
+        "Save a Copy as Workbook (.xlsx)…" => "Uložit kopii jako sešit (.xlsx)…",
+        "This workbook has a pivot table with a Distinct Count value field. The .xlsx file stores the field as a plain Count with a marker that only Lantern Grid reads. Refreshing the pivot table in another app can show a plain count." => {
+            "Tento sešit obsahuje kontingenční tabulku s hodnotovým polem „Počet různých“. V souboru .xlsx se ukládá jako obyčejný Počet spolu se značkou, kterou čte jen Lantern Grid. Po aktualizaci kontingenční tabulky v jiné aplikaci se může zobrazit obyčejný počet."
         }
         "My list has headers" => "Data obsahují záhlaví",
         "Sort by" => "Seřadit podle",

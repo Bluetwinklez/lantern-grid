@@ -174,6 +174,15 @@ fn production_display_names_stay_neutral() {
 }
 
 #[test]
+fn workbook_copy_menu_has_no_third_party_product_name() {
+    let labels = literals(include_str!("../src/ribbon/title_bar.rs"));
+    assert!(labels.iter().any(|label| label == "Save a Copy as Workbook (.xlsx)…"));
+    for label in labels {
+        assert!(!label.to_ascii_lowercase().contains("excel"), "{label:?}");
+    }
+}
+
+#[test]
 fn guard_distinguishes_labels_from_identifiers_and_comments() {
     for name in BANNED {
         assert!(banned_display(name), "{name}");

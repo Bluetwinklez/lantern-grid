@@ -1063,8 +1063,9 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Expand dialog" => "Rozwiń okno dialogowe",
         "Distinct Count" => "Licznik unikatowych",
         "A calculated field can't use Distinct Count." => "Pole obliczeniowe nie może używać licznika unikatowych.",
-        "This workbook has a PivotTable with a Distinct Count value field. In the .xlsx file it is stored as a plain Count plus a marker that only Lantern Grid reads, so Excel's Refresh turns it into a plain count." => {
-            "Ten skoroszyt zawiera tabelę przestawną z polem wartości „Licznik unikatowych”. W pliku .xlsx jest ona zapisana jako zwykły Licznik wraz ze znacznikiem, który odczytuje tylko Lantern Grid, więc Odśwież w programie Excel zamienia ją w zwykły licznik."
+        "Save a Copy as Workbook (.xlsx)…" => "Zapisz kopię jako skoroszyt (.xlsx)…",
+        "This workbook has a pivot table with a Distinct Count value field. The .xlsx file stores the field as a plain Count with a marker that only Lantern Grid reads. Refreshing the pivot table in another app can show a plain count." => {
+            "Ten skoroszyt zawiera tabelę przestawną z polem wartości „Licznik unikatowych”. W pliku .xlsx jest ona zapisana jako zwykły Licznik wraz ze znacznikiem, który odczytuje tylko Lantern Grid. Po odświeżeniu tabeli przestawnej w innej aplikacji może się pojawić zwykły licznik."
         }
         "Numerical Count" => "Liczba wartości liczbowych",
         "Minimum" => "Minimum",

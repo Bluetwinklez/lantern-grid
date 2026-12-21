@@ -582,8 +582,9 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Distinct Count" => "Benzersiz Sayı",
         "Summarize by Distinct Count" => "Benzersiz Sayıya göre özetle",
         "A calculated field can't use Distinct Count." => "Hesaplanmış alan Benzersiz Sayı kullanamaz.",
-        "This workbook has a PivotTable with a Distinct Count value field. In the .xlsx file it is stored as a plain Count plus a marker that only Lantern Grid reads, so Excel's Refresh turns it into a plain count." => {
-            "Bu çalışma kitabında değer alanı “Benzersiz Sayı” olan bir PivotTable var. .xlsx dosyasında düz bir Sayı olarak ve yalnızca Lantern Grid'in okuduğu bir işaretle saklanır; bu yüzden Excel'de Yenile onu düz bir sayıya dönüştürür."
+        "Save a Copy as Workbook (.xlsx)…" => "Bir kopyasını çalışma kitabı (.xlsx) olarak kaydet…",
+        "This workbook has a pivot table with a Distinct Count value field. The .xlsx file stores the field as a plain Count with a marker that only Lantern Grid reads. Refreshing the pivot table in another app can show a plain count." => {
+            "Bu çalışma kitabında değer alanı “Benzersiz Sayı” olan bir özet tablo var. .xlsx dosyası bu alanı normal sayım olarak, yalnızca Lantern Grid’in okuyabildiği bir işaretle saklar. Özet tablo başka bir uygulamada yenilendiğinde normal sayım sonucu görünebilir."
         }
         "My list has headers" => "Verilerimde üst bilgi var",
         "Sort by" => "Sıralama ölçütü",

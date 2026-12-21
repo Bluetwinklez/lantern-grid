@@ -802,8 +802,8 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Distinct Count" => "Đếm riêng biệt",
         "Summarize by Distinct Count" => "Tóm tắt theo Đếm riêng biệt",
         "A calculated field can't use Distinct Count." => "Trường tính toán không thể dùng Đếm riêng biệt.",
-        "This workbook has a PivotTable with a Distinct Count value field. In the .xlsx file it is stored as a plain Count plus a marker that only Lantern Grid reads, so Excel's Refresh turns it into a plain count." => {
-            "Sổ làm việc này có PivotTable với trường giá trị “Đếm riêng biệt”. Trong tệp .xlsx, trường này được lưu dưới dạng Đếm thông thường cùng một dấu hiệu mà chỉ Lantern Grid đọc, nên Làm mới trong Excel sẽ biến nó thành đếm thông thường."
+        "This workbook has a pivot table with a Distinct Count value field. The .xlsx file stores the field as a plain Count with a marker that only Lantern Grid reads. Refreshing the pivot table in another app can show a plain count." => {
+            "Sổ làm việc này có bảng tổng hợp với trường giá trị “Đếm riêng biệt”. Trong tệp .xlsx, trường này được lưu dưới dạng Đếm thông thường cùng một dấu hiệu mà chỉ Lantern Grid đọc. Khi làm mới bảng tổng hợp trong ứng dụng khác, kết quả có thể hiển thị dưới dạng đếm thông thường."
         }
         "Sort by" => "Sắp xếp theo",
         "Then by" => "Sau đó theo",
@@ -1201,7 +1201,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Right Border" => "Viền phải",
         "Rounded Rectangle" => "Hình chữ nhật bo góc",
         "Save As…" => "Lưu thành…",
-        "Save a Copy as Excel Workbook (.xlsx)…" => "Lưu bản sao dưới dạng Sổ làm việc Excel (.xlsx)…",
+        "Save a Copy as Workbook (.xlsx)…" => "Lưu bản sao dưới dạng sổ làm việc (.xlsx)…",
         "Search" => "Tìm kiếm",
         "Search commands" => "Tìm lệnh",
         "Select All Sheets" => "Chọn tất cả trang tính",

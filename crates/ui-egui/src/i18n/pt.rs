@@ -744,8 +744,9 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Description (optional):" => "Descrição (opcional):",
         "Fits inside the selected cell and moves with its content." => "Ajusta-se dentro da célula selecionada e move-se com o conteúdo dela.",
         "Choose a PNG or JPEG no larger than 16 MB." => "Escolha um PNG ou JPEG de no máximo 16 MB.",
-        "This workbook has a PivotTable with a Distinct Count value field. In the .xlsx file it is stored as a plain Count plus a marker that only Lantern Grid reads, so Excel's Refresh turns it into a plain count." => {
-            "Esta pasta de trabalho tem uma tabela dinâmica com um campo de valor «Contagem distinta». No arquivo .xlsx ela é salva como uma Contagem comum, com um marcador que só o Lantern Grid lê; Atualizar no Excel a transforma em contagem comum."
+        "Save a Copy as Workbook (.xlsx)…" => "Salvar uma cópia como pasta de trabalho (.xlsx)…",
+        "This workbook has a pivot table with a Distinct Count value field. The .xlsx file stores the field as a plain Count with a marker that only Lantern Grid reads. Refreshing the pivot table in another app can show a plain count." => {
+            "Esta pasta de trabalho tem uma tabela dinâmica com um campo de valor «Contagem distinta». No arquivo .xlsx ela é salva como uma Contagem comum, com um marcador que só o Lantern Grid lê. Ao atualizar a tabela dinâmica em outro aplicativo, pode aparecer uma contagem comum."
         }
         "About" => "Sobre",
         "Contributors" => "Colaboradores",

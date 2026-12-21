@@ -2042,9 +2042,21 @@ fn distinct_count_survives_an_xlsx_round_trip_and_a_refresh() {
 
 #[test]
 fn saving_a_distinct_count_pivot_as_xlsx_says_only_lantern_grid_reads_it() {
-    // #3385: the file stores a plain Count; Excel's Refresh turns it into a count, so the user is told.
-    let notices =
-        |s: &mut Session| s.take_ui_requests().iter().filter(|r| matches!(r, crate::UiRequest::Message(m) if m.contains("Distinct Count"))).count();
+    // #3385: the file stores a plain Count, which can show up when another app refreshes the pivot table.
+    let notices = |s: &mut Session| {
+        s.take_ui_requests()
+            .iter()
+            .filter(|r| {
+                if let crate::UiRequest::Message(message) = r
+                    && message.contains("Distinct Count")
+                {
+                    assert!(!message.to_ascii_lowercase().contains("excel"), "{message}");
+                    return true;
+                }
+                false
+            })
+            .count()
+    };
     let dir = std::env::temp_dir().join(format!("lantern-grid-distinct-notice-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::new();

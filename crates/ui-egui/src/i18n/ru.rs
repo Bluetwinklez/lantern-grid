@@ -1101,8 +1101,9 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Distinct Count" => "Число уникальных",
         "Summarize by Distinct Count" => "Итоги по числу уникальных",
         "A calculated field can't use Distinct Count." => "Вычисляемое поле не может использовать число уникальных.",
-        "This workbook has a PivotTable with a Distinct Count value field. In the .xlsx file it is stored as a plain Count plus a marker that only Lantern Grid reads, so Excel's Refresh turns it into a plain count." => {
-            "В этой книге есть сводная таблица с полем значений «Число уникальных». В файле .xlsx оно сохраняется как обычное Количество вместе с меткой, которую читает только Lantern Grid, поэтому команда Обновить в Excel превращает его в обычное количество."
+        "Save a Copy as Workbook (.xlsx)…" => "Сохранить копию как книгу (.xlsx)…",
+        "This workbook has a pivot table with a Distinct Count value field. The .xlsx file stores the field as a plain Count with a marker that only Lantern Grid reads. Refreshing the pivot table in another app can show a plain count." => {
+            "В этой книге есть сводная таблица с полем значений «Число уникальных». В файле .xlsx оно сохраняется как обычное Количество вместе с меткой, которую читает только Lantern Grid. При обновлении сводной таблицы в другом приложении может отобразиться обычное количество."
         }
         "My list has headers" => "Мои данные содержат заголовки",
         "Sort by" => "Сортировать по",

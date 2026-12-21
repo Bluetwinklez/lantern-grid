@@ -532,8 +532,9 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Distinct Count" => "고유 개수",
         "Summarize by Distinct Count" => "고유 개수로 요약",
         "A calculated field can't use Distinct Count." => "계산 필드에는 고유 개수를 사용할 수 없습니다.",
-        "This workbook has a PivotTable with a Distinct Count value field. In the .xlsx file it is stored as a plain Count plus a marker that only Lantern Grid reads, so Excel's Refresh turns it into a plain count." => {
-            "이 통합 문서에는 값 필드가 '고유 개수'인 피벗 테이블이 있습니다. .xlsx 파일에는 일반 개수와 Lantern Grid만 읽는 표식으로 저장되므로, Excel에서 새로 고치면 일반 개수로 바뀝니다."
+        "Save a Copy as Workbook (.xlsx)…" => "통합 문서 (.xlsx)로 복사본 저장…",
+        "This workbook has a pivot table with a Distinct Count value field. The .xlsx file stores the field as a plain Count with a marker that only Lantern Grid reads. Refreshing the pivot table in another app can show a plain count." => {
+            "이 통합 문서에는 값 필드가 '고유 개수'인 피벗 테이블이 있습니다. .xlsx 파일에는 일반 개수와 Lantern Grid만 읽는 표식으로 저장됩니다. 다른 앱에서 피벗 테이블을 새로 고치면 일반 개수가 표시될 수 있습니다."
         }
         "My list has headers" => "내 데이터에 머리글 표시",
         "Sort by" => "정렬 기준",

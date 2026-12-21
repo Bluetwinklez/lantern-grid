@@ -66,7 +66,9 @@ fn initialize_and_version_negotiation() {
     assert_eq!(r["serverInfo"]["name"], "lantern-grid");
     assert!(r["capabilities"]["tools"].is_object());
     assert!(r["capabilities"]["resources"].is_object());
-    assert!(r["instructions"].as_str().unwrap().contains("headless"));
+    let instructions = r["instructions"].as_str().unwrap();
+    assert!(instructions.contains("headless"));
+    assert!(!instructions.to_ascii_lowercase().contains("excel"), "{instructions}");
     // Older supported version is echoed back; unknown versions get ours.
     let v = rpc(&mut s, 2, "initialize", json!({"protocolVersion": "2024-11-05"}));
     assert_eq!(v["result"]["protocolVersion"], "2024-11-05");

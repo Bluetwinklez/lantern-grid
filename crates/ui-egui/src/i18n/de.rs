@@ -650,8 +650,9 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Show" => "Anzeigen",
         "Collapse dialog" => "Dialogfeld reduzieren",
         "Expand dialog" => "Dialogfeld erweitern",
-        "This workbook has a PivotTable with a Distinct Count value field. In the .xlsx file it is stored as a plain Count plus a marker that only Lantern Grid reads, so Excel's Refresh turns it into a plain count." => {
-            "Diese Arbeitsmappe enthält eine PivotTable mit einem Wertfeld „Distinkte Anzahl“. In der .xlsx-Datei wird sie als normale Anzahl mit einer Markierung gespeichert, die nur Lantern Grid liest; Aktualisieren in Excel macht daraus eine normale Anzahl."
+        "Save a Copy as Workbook (.xlsx)…" => "Kopie als Arbeitsmappe (.xlsx) speichern…",
+        "This workbook has a pivot table with a Distinct Count value field. The .xlsx file stores the field as a plain Count with a marker that only Lantern Grid reads. Refreshing the pivot table in another app can show a plain count." => {
+            "Diese Arbeitsmappe enthält eine Pivot-Tabelle mit einem Wertfeld „Distinkte Anzahl“. In der .xlsx-Datei wird sie als normale Anzahl mit einer Markierung gespeichert, die nur Lantern Grid liest. Beim Aktualisieren der Pivot-Tabelle in einer anderen App kann eine normale Anzahl angezeigt werden."
         }
         "Distinct Count" => "Distinkte Anzahl",
         "Summarize by Distinct Count" => "Nach Distinkter Anzahl zusammenfassen",

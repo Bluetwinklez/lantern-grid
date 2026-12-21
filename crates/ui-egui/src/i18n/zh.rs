@@ -524,8 +524,9 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Distinct Count" => "非重复计数",
         "Summarize by Distinct Count" => "按非重复计数汇总",
         "A calculated field can't use Distinct Count." => "计算字段不能使用非重复计数。",
-        "This workbook has a PivotTable with a Distinct Count value field. In the .xlsx file it is stored as a plain Count plus a marker that only Lantern Grid reads, so Excel's Refresh turns it into a plain count." => {
-            "此工作簿中有一个值字段为“非重复计数”的数据透视表。在 .xlsx 文件中，它被保存为普通计数，并附带只有 Lantern Grid 能读取的标记，因此在 Excel 中刷新会将其变为普通计数。"
+        "Save a Copy as Workbook (.xlsx)…" => "将副本保存为工作簿 (.xlsx)…",
+        "This workbook has a pivot table with a Distinct Count value field. The .xlsx file stores the field as a plain Count with a marker that only Lantern Grid reads. Refreshing the pivot table in another app can show a plain count." => {
+            "此工作簿中有一个值字段为“非重复计数”的数据透视表。在 .xlsx 文件中，它被保存为普通计数，并附带只有 Lantern Grid 能读取的标记。在其他应用中刷新数据透视表时，可能会显示普通计数。"
         }
         "My list has headers" => "数据包含标题",
         "Sort by" => "主要关键字",

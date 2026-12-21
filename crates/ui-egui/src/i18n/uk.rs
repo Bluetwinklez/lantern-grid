@@ -1086,8 +1086,9 @@ ukrainian_catalog! {
         "Expand dialog" => "Розгорнути діалогове вікно",
         "Distinct Count" => "Кількість унікальних",
         "A calculated field can't use Distinct Count." => "Обчислюване поле не може використовувати кількість унікальних.",
-        "This workbook has a PivotTable with a Distinct Count value field. In the .xlsx file it is stored as a plain Count plus a marker that only Lantern Grid reads, so Excel's Refresh turns it into a plain count." => {
-            "Ця книга містить зведену таблицю з полем значень «Кількість унікальних». У файлі .xlsx воно зберігається як звичайна Кількість разом із міткою, яку читає лише Lantern Grid, тому Оновити в Excel перетворює його на звичайну кількість."
+        "Save a Copy as Workbook (.xlsx)…" => "Зберегти копію як книгу (.xlsx)…",
+        "This workbook has a pivot table with a Distinct Count value field. The .xlsx file stores the field as a plain Count with a marker that only Lantern Grid reads. Refreshing the pivot table in another app can show a plain count." => {
+            "Ця книга містить зведену таблицю з полем значень «Кількість унікальних». У файлі .xlsx воно зберігається як звичайна Кількість разом із міткою, яку читає лише Lantern Grid. Після оновлення зведеної таблиці в іншій програмі може відображатися звичайна кількість."
         }
         "Numerical Count" => "Кількість чисел",
         "Minimum" => "Мінімум",

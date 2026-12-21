@@ -523,8 +523,9 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Distinct Count" => "Broj različitih",
         "Summarize by Distinct Count" => "Sažmi po broju različitih",
         "A calculated field can't use Distinct Count." => "Izračunato polje ne može koristiti broj različitih.",
-        "This workbook has a PivotTable with a Distinct Count value field. In the .xlsx file it is stored as a plain Count plus a marker that only Lantern Grid reads, so Excel's Refresh turns it into a plain count." => {
-            "Ova radna sveska ima zaokretnu tabelu sa poljem vrednosti „Broj različitih“. U .xlsx datoteci čuva se kao običan Broj uz oznaku koju čita samo Lantern Grid, pa ga Osveži u Excelu pretvara u običan broj."
+        "Save a Copy as Workbook (.xlsx)…" => "Sačuvaj kopiju kao radnu svesku (.xlsx)…",
+        "This workbook has a pivot table with a Distinct Count value field. The .xlsx file stores the field as a plain Count with a marker that only Lantern Grid reads. Refreshing the pivot table in another app can show a plain count." => {
+            "Ova radna sveska ima zaokretnu tabelu sa poljem vrednosti „Broj različitih“. U .xlsx datoteci čuva se kao običan Broj uz oznaku koju čita samo Lantern Grid. Osvežavanje zaokretne tabele u drugoj aplikaciji može da prikaže običan broj."
         }
         "My list has headers" => "Moji podaci imaju zaglavlja",
         "Sort by" => "Sortiraj po",

@@ -525,8 +525,9 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Show" => "Afficher",
         "Collapse dialog" => "Réduire la boîte de dialogue",
         "Expand dialog" => "Développer la boîte de dialogue",
-        "This workbook has a PivotTable with a Distinct Count value field. In the .xlsx file it is stored as a plain Count plus a marker that only Lantern Grid reads, so Excel's Refresh turns it into a plain count." => {
-            "Ce classeur contient un tableau croisé dynamique avec un champ de valeur « Nombre distinct ». Dans le fichier .xlsx, il est enregistré comme un simple Nombre, avec un marqueur que seul Lantern Grid lit ; Actualiser dans Excel le transforme en simple nombre."
+        "Save a Copy as Workbook (.xlsx)…" => "Enregistrer une copie en tant que classeur (.xlsx)…",
+        "This workbook has a pivot table with a Distinct Count value field. The .xlsx file stores the field as a plain Count with a marker that only Lantern Grid reads. Refreshing the pivot table in another app can show a plain count." => {
+            "Ce classeur contient un tableau croisé dynamique avec un champ de valeur « Nombre distinct ». Dans le fichier .xlsx, il est enregistré comme un simple Nombre, avec un marqueur que seul Lantern Grid lit. L’actualisation du tableau croisé dynamique dans une autre application peut afficher un nombre simple."
         }
         "Distinct Count" => "Nombre distinct",
         "Summarize by Distinct Count" => "Synthétiser par nombre distinct",

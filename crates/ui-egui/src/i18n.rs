@@ -532,6 +532,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn workbook_copy_label_and_distinct_count_notice_use_neutral_translations() {
+        for key in [
+            "Save a Copy as Workbook (.xlsx)…",
+            "This workbook has a pivot table with a Distinct Count value field. The .xlsx file stores the field as a plain Count with a marker that only Lantern Grid reads. Refreshing the pivot table in another app can show a plain count.",
+        ] {
+            for language in Language::ALL {
+                let shown = language.tr(key);
+                if language != Language::En {
+                    assert_ne!(shown, key, "{}: missing translation for {key:?}", language.code());
+                }
+                assert!(!shown.to_ascii_lowercase().contains("excel"), "{}: {shown:?}", language.code());
+            }
+        }
+    }
+
     /// The right-drag fill menu's Linear Trend and Growth Trend have a row in every catalog, with
     /// no English fallback.
     #[test]

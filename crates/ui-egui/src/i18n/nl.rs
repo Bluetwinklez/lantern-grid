@@ -599,8 +599,9 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Show" => "Weergeven",
         "Collapse dialog" => "Dialoogvenster samenvouwen",
         "Expand dialog" => "Dialoogvenster uitvouwen",
-        "This workbook has a PivotTable with a Distinct Count value field. In the .xlsx file it is stored as a plain Count plus a marker that only Lantern Grid reads, so Excel's Refresh turns it into a plain count." => {
-            "Deze werkmap bevat een draaitabel met een waardeveld ‘Uniek aantal’. In het .xlsx-bestand wordt het opgeslagen als een gewoon Aantal met een markering die alleen Lantern Grid leest; Vernieuwen in Excel maakt er een gewoon aantal van."
+        "Save a Copy as Workbook (.xlsx)…" => "Een kopie opslaan als werkmap (.xlsx)…",
+        "This workbook has a pivot table with a Distinct Count value field. The .xlsx file stores the field as a plain Count with a marker that only Lantern Grid reads. Refreshing the pivot table in another app can show a plain count." => {
+            "Deze werkmap bevat een draaitabel met een waardeveld ‘Uniek aantal’. In het .xlsx-bestand wordt het opgeslagen als een gewoon Aantal met een markering die alleen Lantern Grid leest. Als je de draaitabel in een andere app vernieuwt, kan er een gewoon aantal verschijnen."
         }
         "Distinct Count" => "Uniek aantal",
         "Summarize by Distinct Count" => "Samenvatten op Uniek aantal",
