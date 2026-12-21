@@ -973,6 +973,72 @@ mod lifecycle_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Runs logic ticks until no file work is pending.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn settle_file_work(ctx: &egui::Context, app: &mut SheetApp) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
+            if !app.file_work_pending() {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "the file work did not complete");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    /// A save to a full-fidelity file puts it first in Recent, as opening it does: a workbook
+    /// saved under a new name is listed under that name.
+    fn a_full_fidelity_save_heads_the_recent_list() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        let dir = std::env::temp_dir().join(format!("lantern-grid-recent-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("book.lgrid").to_string_lossy().into_owned();
+        app.ui.recent = vec!["old.json".into()];
+        app.run("cell.set", serde_json::json!({"cell": "A1", "input": "1"})).unwrap();
+        app.run_file_action("file.saveAs", serde_json::json!({"path": path})).unwrap();
+        settle_file_work(&ctx, &mut app);
+        assert!(!app.session.active().unwrap().is_dirty(), "the workbook was saved");
+        assert_eq!(app.ui.recent.first(), Some(&path), "{:?}", app.ui.recent);
+        assert!(app.ui.recent.contains(&"old.json".to_string()));
+        // A copy saved as CSV is not a workbook to reopen: Recent stays as it was.
+        let csv = dir.join("copy.csv").to_string_lossy().into_owned();
+        app.run_file_action("file.saveAs", serde_json::json!({"path": csv, "keepFormat": true})).unwrap();
+        settle_file_work(&ctx, &mut app);
+        assert!(!app.ui.recent.contains(&csv), "{:?}", app.ui.recent);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    /// AutoSave also saves an open workbook that is not the active one.
+    fn autosave_saves_a_workbook_in_the_background() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        let dir = std::env::temp_dir().join(format!("lantern-grid-autosave-background-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("other.xlsx");
+        app.ui.autosave = true;
+        app.run("file.new", serde_json::json!({})).unwrap();
+        app.session.active_mut().unwrap().path = Some(path.to_string_lossy().into_owned());
+        app.run("cell.set", serde_json::json!({"cell": "A1", "input": "42"})).unwrap();
+        let other = app.session.active().unwrap().uid;
+        app.session.set_active(0);
+        assert_ne!(app.session.active().unwrap().uid, other, "the first workbook is active again");
+        assert!(!app.session.active().unwrap().is_dirty());
+
+        tick_autosave(&ctx, &mut app);
+        let saved = app.session.documents().iter().find(|d| d.uid == other).unwrap();
+        assert!(path.exists(), "the background workbook was written");
+        assert!(!saved.is_dirty(), "and is saved");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn autosave_matches_full_fidelity_kinds_in_any_case() {
         use crate::app::files::autosaves;

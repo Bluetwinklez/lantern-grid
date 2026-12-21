@@ -147,6 +147,9 @@ impl SheetApp {
                         WriteResult::Save(written) => {
                             written.finish(&mut self.session, pending.id, pending.params);
                             self.autosave_succeeded(pending.doc);
+                            if !pending.autosave {
+                                self.remember_saved(pending.doc);
+                            }
                         }
                         WriteResult::Export(written) => written.finish(&mut self.session),
                     }
@@ -252,11 +255,27 @@ impl SheetApp {
     pub fn after_open(&mut self, path: Option<&str>, r: &Json) {
         self.backstage = None;
         if let Some(path) = path {
-            self.ui.recent.retain(|p| p != path);
-            self.ui.recent.insert(0, path.to_string());
-            self.ui.recent.truncate(20);
+            self.add_recent(path);
         }
         self.show_open_warnings(r);
+    }
+
+    /// Puts `path` first in the Recent list.
+    fn add_recent(&mut self, path: &str) {
+        self.ui.recent.retain(|p| p != path);
+        self.ui.recent.insert(0, path.to_string());
+        self.ui.recent.truncate(20);
+    }
+
+    /// After a save of workbook `uid`: a full-fidelity file (`.xlsx`, `.xlsm`, `.lgrid`) heads
+    /// the Recent list as an opened one does, so a `book.json` saved as `book.lgrid` is listed
+    /// under its new name.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn remember_saved(&mut self, uid: u64) {
+        let path = self.session.documents().iter().find(|d| d.uid == uid).and_then(|d| d.path.clone());
+        if let Some(path) = path.filter(|p| autosaves(p)) {
+            self.add_recent(&path);
+        }
     }
 
     /// Turns the `warnings` a `file.open` result carries into an info-bar notice, choosing the
@@ -359,16 +378,31 @@ impl SheetApp {
         // A pause lasts until the workbook is saved (its saved state changes) or closed.
         let docs = self.session.documents();
         self.grid.autosave_paused.retain(|(uid, saved)| docs.iter().any(|d| d.uid == *uid && std::sync::Arc::ptr_eq(&d.saved, saved)));
-        let dirty_xlsx = self
-            .session
-            .active()
-            .is_some_and(|d| d.is_dirty() && d.path.as_deref().is_some_and(autosaves) && !self.autosave_paused(d.uid));
+        let wanted = |d: &lantern_grid_engine::DocState| d.is_dirty() && d.path.as_deref().is_some_and(autosaves) && !self.autosave_paused(d.uid);
+        let active_uid = self.session.active().map(|d| d.uid);
+        let active_due = self.session.active().is_some_and(|d| wanted(d));
+        // The active workbook first; then any other open workbook with unsaved changes.
+        let background =
+            if active_due { None } else { self.session.documents().iter().find(|d| Some(d.uid) != active_uid && wanted(*d)).map(|d| d.uid) };
+        let dirty_xlsx = active_due || background.is_some();
         let now = crate::monotonic_ms();
         let autosave_due =
             self.ui.autosave && self.editor.is_none() && self.text_box_editor.is_none() && now - self.grid.last_autosave > 2000.0 && dirty_xlsx;
         #[cfg(not(target_arch = "wasm32"))]
         let autosave_due = autosave_due && !self.file_jobs.writing() && self.calculation.is_none() && self.deferred_calc.is_none();
-        if autosave_due {
+        #[cfg(not(target_arch = "wasm32"))]
+        if autosave_due && let Some(uid) = background {
+            self.grid.last_autosave = now;
+            match self.queue_background_autosave(uid) {
+                Ok(()) => ctx.request_repaint(),
+                Err(e) => {
+                    self.autosave_failed(uid, e);
+                    ctx.request_repaint_after(std::time::Duration::from_secs(2));
+                }
+            }
+            return;
+        }
+        if autosave_due && background.is_none() {
             self.grid.last_autosave = now;
             #[cfg(not(target_arch = "wasm32"))]
             match self.queue_disk_save("file.save", &json!({}), true) {
@@ -435,6 +469,25 @@ impl SheetApp {
             params: json!({}),
             choices: vec![(lang.tr("Keep This Format").into(), keep), (lang.tr("Save as Workbook").into(), json!({"format": format}))],
         });
+    }
+
+    /// AutoSave of workbook `uid`, which is open but not active: written on a worker like the
+    /// active one's.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn queue_background_autosave(&mut self, uid: u64) -> Result<(), String> {
+        if self.session.macro_debug.is_some() || self.session.recorder.is_some() {
+            return Ok(());
+        }
+        let params = json!({});
+        let Some(d) = self.session.documents().iter().find(|d| d.uid == uid) else { return Ok(()) };
+        let Some(path) = d.path.clone() else { return Ok(()) };
+        let job = SaveJob::for_params(d, path, &params).map_err(|e| e.to_string())?;
+        job.check_format(false).map_err(|e| e.to_string())?;
+        job.check_disk().map_err(|e| e.to_string())?;
+        let job = Background::start("workbook-save", move || job.write().map(WriteResult::Save)).map_err(|e| e.to_string())?;
+        self.file_jobs.write = Some(PendingWrite { id: "file.save", params, autosave: true, doc: uid, job });
+        self.wake_background_logic = true;
+        Ok(())
     }
 
     /// AutoSave's save on the UI thread (a debug session, the web build), with its outcome noted.
