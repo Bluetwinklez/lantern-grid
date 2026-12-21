@@ -28,8 +28,9 @@ impl SheetApp {
         match &mut params {
             Json::Object(map) => {
                 map.insert("path".into(), Json::String(path));
+                map.insert("exactPath".into(), Json::Bool(true));
             }
-            other => *other = json!({"path": path}),
+            other => *other = json!({"path": path, "exactPath": true}),
         }
         self.run_or_alert("file.exportPdf", params);
     }

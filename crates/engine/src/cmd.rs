@@ -878,7 +878,8 @@ pub(crate) fn allowed_params(id: &str) -> Option<&'static [&'static str]> {
         ],
 
         // print/*
-        "file.exportPdf" | "file.print" => &["path", "sheets", "range", "fitToPage"],
+        "file.exportPdf" => &["path", "sheets", "range", "fitToPage", "exactPath"],
+        "file.print" => &["path", "sheets", "range", "fitToPage"],
         "file.printPreview" => &["sheets", "range", "fitToPage", "page"],
         "pageLayout.pageSetup" => &[
             "sheet",

@@ -74,10 +74,10 @@ pub fn writes_file(id: &str, params: &Json) -> bool {
 fn describe_file_action(verb: &str, id: &str, params: &Json) -> String {
     match params.get("path") {
         Some(Json::String(p)) => {
-            let shown = if matches!(id, "file.exportPdf" | "file.print") && !p.is_empty() {
-                crate::cmd::print::ensure_pdf_extension(p)
-            } else {
-                p.clone()
+            let shown = match id {
+                "file.exportPdf" if !p.is_empty() => crate::cmd::print::pdf_export_path(p, params),
+                "file.print" if !p.is_empty() => crate::cmd::print::ensure_pdf_extension(p),
+                _ => p.clone(),
             };
             format!("{verb} \"{shown}\"")
         }

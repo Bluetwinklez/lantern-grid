@@ -1486,3 +1486,20 @@ fn pdf_and_print_force_pdf_extension() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn pdf_export_preserves_the_confirmed_path() {
+    let dir = std::env::temp_dir().join(format!("lantern_grid_pdf_exact_path_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let chosen = dir.join("Q3.final");
+    let existing = dir.join("Q3.final.pdf");
+    std::fs::write(&existing, b"original PDF").unwrap();
+
+    let mut s = s();
+    let result = s.execute("file.exportPdf", json!({"path": chosen, "exactPath": true})).unwrap();
+
+    assert_eq!(result["path"], json!(chosen));
+    assert!(std::fs::read(&chosen).unwrap().starts_with(b"%PDF-"));
+    assert_eq!(std::fs::read(&existing).unwrap(), b"original PDF");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -782,7 +782,7 @@ pub fn export_as(app: &mut SheetApp, fmt: &str) -> bool {
     if let Some(pick) = &app.services.pick_save {
         let Some(path) = pick(&format!("{stem}.{fmt}")) else { return false };
         // The picker checks for overwrites on the path it returns.
-        let params = if fmt == "pdf" { json!({"path": path}) } else { json!({"path": path, "exactPath": true}) };
+        let params = json!({"path": path, "exactPath": true});
         return match app.run_file_action(id, params) {
             Ok(_) => true,
             Err(e) => {

@@ -70,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export as PDF",
             ["File", "Export"],
             None,
-            "{path?, sheets?: active|all, range?: \"A1:F40\" or several areas \"A1:B5,D1:E5\", one run of pages each (active sheet), fitToPage?: bool} → {pages, bytes, path} or {pages, bytes, base64} when no path. Honours each sheet's Page Setup.",
+            "{path?, sheets?: active|all, range?: \"A1:F40\" or several areas \"A1:B5,D1:E5\", one run of pages each (active sheet), fitToPage?: bool, exactPath?: bool} → {pages, bytes, path} or {pages, bytes, base64} when no path. Honours each sheet's Page Setup. `exactPath: true` preserves the given filename.",
             has_doc,
             export_pdf
         ),
@@ -255,10 +255,14 @@ pub(crate) fn ensure_pdf_extension(path: &str) -> String {
     if has_pdf { path.to_string() } else { format!("{path}.pdf") }
 }
 
+pub(crate) fn pdf_export_path(path: &str, params: &Json) -> String {
+    if bool_param(params, "exactPath") == Some(true) { path.to_string() } else { ensure_pdf_extension(path) }
+}
+
 fn write_pdf(bytes: Vec<u8>, pages: usize, p: &Json) -> Result<Json> {
     match str_param(p, "path").filter(|x| !x.is_empty()) {
         Some(path) => {
-            let target = ensure_pdf_extension(path);
+            let target = pdf_export_path(path, p);
             crate::io::write_file(&target, &bytes)?;
             Ok(json!({"pages": pages, "bytes": bytes.len(), "path": target}))
         }
