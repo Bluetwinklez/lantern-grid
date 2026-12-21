@@ -198,6 +198,24 @@ pub fn eval(wb: &Workbook, c: &Compiled, args: &[Value]) -> Value {
     }
 }
 
+/// The value of a calculated item (`=East+West`, `='North East'*2`) for one report cell: its
+/// formula over other items of the same field, written bare or in single quotes like fields.
+/// `items` lists the field's item labels and `value` gives an item's value in that cell. A
+/// formula that names an item the field doesn't have, or that doesn't compile, is `#NAME?`.
+pub fn calc_item_value(wb: &Workbook, formula: &str, items: &[String], value: &dyn Fn(&str) -> Value) -> Value {
+    let lookup = |n: &str| -> Option<String> {
+        let n = n.trim();
+        items.iter().find(|i| i.trim().eq_ignore_ascii_case(n)).cloned()
+    };
+    match compile(formula, &lookup) {
+        Ok(c) => {
+            let args: Vec<Value> = c.refs.iter().map(|r| value(r)).collect();
+            eval(wb, &c, &args)
+        }
+        Err(_) => Value::Error(CellError::Name),
+    }
+}
+
 /// A PivotTable's calculated fields, compiled against its source headers.
 pub struct CalcSet {
     names: Vec<String>,
@@ -319,6 +337,21 @@ mod tests {
 
     fn fields(n: &str) -> Option<String> {
         ["Sales", "Units", "Unit Price", "Q1"].iter().find(|f| f.eq_ignore_ascii_case(n)).map(|f| f.to_string())
+    }
+
+    #[test]
+    fn a_calculated_item_evaluates_on_its_items() {
+        let wb = Workbook::new();
+        let items: Vec<String> = ["East", "West", "North East"].iter().map(|s| s.to_string()).collect();
+        let value = |n: &str| match n {
+            "East" => Value::Number(10.0),
+            "West" => Value::Number(5.0),
+            "North East" => Value::Number(2.0),
+            _ => Value::Empty,
+        };
+        assert_eq!(calc_item_value(&wb, "=East+West", &items, &value), Value::Number(15.0));
+        assert_eq!(calc_item_value(&wb, "='North East'*2-west", &items, &value), Value::Number(-1.0));
+        assert_eq!(calc_item_value(&wb, "=South+1", &items, &value), Value::Error(CellError::Name));
     }
 
     #[test]

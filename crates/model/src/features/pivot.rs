@@ -201,6 +201,8 @@ pub struct PivotTable {
     pub classic_layout: bool,
     /// Calculated fields, usable in the Values area by name.
     pub calculated_fields: Vec<PivotCalcField>,
+    /// Calculated items read from a file: formulas over other items of one field.
+    pub calculated_items: Vec<PivotCalcItem>,
     /// Where GETPIVOTDATA finds the report's value cells, as of the last refresh. Shared between
     /// workbook clones (so editing the pivot's sheet doesn't copy it), set on refresh and saved
     /// with the report, so a reopened unrefreshed pivot still reads the report it stored. Only a
@@ -222,6 +224,20 @@ pub struct PivotTable {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PivotCalcField {
+    pub name: String,
+    /// Formula text, starting with `=`.
+    pub formula: String,
+}
+
+/// A calculated item: a formula over other items of one field (`=East+West`,
+/// `='North East'*2`), evaluated on the values of those items for each report cell. Read from
+/// files and kept with the PivotTable; `pivot_calc::calc_item_value` evaluates one.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PivotCalcItem {
+    /// Source column of the field the item belongs to.
+    pub field: String,
+    /// The item's label.
     pub name: String,
     /// Formula text, starting with `=`.
     pub formula: String,
@@ -392,6 +408,7 @@ impl Default for PivotTable {
             show_values_row: true,
             classic_layout: false,
             calculated_fields: vec![],
+            calculated_items: vec![],
             data_index: PivotLookup::default(),
             values_on_rows: false,
             values_position: None,

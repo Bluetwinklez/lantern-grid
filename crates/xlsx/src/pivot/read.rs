@@ -33,6 +33,8 @@ struct CacheIn {
     fields: Vec<FieldIn>,
     /// Set when the PivotTables on this cache are kept as they are, not modelled.
     kept: Option<KeptSource>,
+    /// Calculated items of the cache's fields.
+    calc_items: Vec<lantern_grid_model::PivotCalcItem>,
 }
 
 /// Where the data of a PivotTable Lantern Grid keeps unchanged (doesn't model) comes from.
@@ -165,7 +167,7 @@ fn read_cache(cx: &mut Ctx<'_>, part: &str, sheet_name: &str, connections: &Hash
             return None;
         };
         let kept = if model { KeptSource::DataModel } else { KeptSource::Connection };
-        return Some(CacheIn { source: String::new(), fields: vec![], kept: Some(kept) });
+        return Some(CacheIn { source: String::new(), fields: vec![], kept: Some(kept), calc_items: vec![] });
     }
     if ty != "worksheet" {
         cx.warn(format!("PivotTables with a data source of type \"{ty}\" are not supported; kept as plain cells"));
@@ -179,7 +181,7 @@ fn read_cache(cx: &mut Ctx<'_>, part: &str, sheet_name: &str, connections: &Hash
             cx.warn("a PivotTable's source is in another workbook that its cache doesn't name; kept as plain cells");
             return None;
         }
-        return Some(CacheIn { source: String::new(), fields: vec![], kept: Some(KeptSource::OtherWorkbook) });
+        return Some(CacheIn { source: String::new(), fields: vec![], kept: Some(KeptSource::OtherWorkbook), calc_items: vec![] });
     }
     let source = match ws {
         Some(w) if w.attr("name").is_some_and(|n| !n.trim().is_empty()) => w.attr("name").unwrap_or("").trim().to_string(),
@@ -231,7 +233,26 @@ fn read_cache(cx: &mut Ctx<'_>, part: &str, sheet_name: &str, connections: &Hash
         cx.warn("a PivotTable's cache has no fields; kept as plain cells");
         return None;
     }
-    Some(CacheIn { source, fields, kept: None })
+    let calc_items = calculated_items(&x, &fields);
+    Some(CacheIn { source, fields, kept: None, calc_items })
+}
+
+/// The calculated items of a cache (`<calculatedItems>`): each names its item by a field index
+/// and a shared item index in its `pivotArea`. Items that don't resolve are left out.
+fn calculated_items(x: &El, fields: &[FieldIn]) -> Vec<lantern_grid_model::PivotCalcItem> {
+    let mut out: Vec<lantern_grid_model::PivotCalcItem> = Vec::new();
+    let Some(list) = x.child("calculatedItems") else { return out };
+    for ci in list.kids("calculatedItem").take(MAX_FIELDS) {
+        let Some(formula) = ci.attr("formula").map(str::trim).filter(|f| !f.is_empty()) else { continue };
+        let Some(r) = ci.path(&["pivotArea", "references", "reference"]) else { continue };
+        let Some(f) = r.attr_u32("field").and_then(|i| fields.get(i as usize)) else { continue };
+        let Some(name) = r.child("x").and_then(|e| e.attr_u32("v")).and_then(|i| f.items.get(i as usize)) else { continue };
+        let formula = if formula.starts_with('=') { formula.to_string() } else { format!("={formula}") };
+        if !out.iter().any(|c| c.field.eq_ignore_ascii_case(&f.name) && c.name.eq_ignore_ascii_case(name)) {
+            out.push(lantern_grid_model::PivotCalcItem { field: f.name.clone(), name: name.clone(), formula });
+        }
+    }
+    out
 }
 
 /// Reads the PivotTables related to a worksheet part. Those whose source is in another workbook,
@@ -421,8 +442,13 @@ fn read_table(cx: &mut Ctx<'_>, x: &El, cache: &CacheIn, id: u32) -> Option<Pivo
     pt.show_values_row = !x14_ext(x, EXT_X14_TABLE).is_some_and(|e| e.flag("hideValuesRow", false));
     pt.classic_layout = x.flag("gridDropZones", false);
     pt.auto_refresh = x14_ext(x, EXT_LG_TABLE).is_some_and(|e| e.flag("autoRefresh", false));
-    if x.child("calculatedItems").is_some() || x.path(&["filters", "filter"]).is_some() {
-        cx.warn(format!("PivotTable \"{}\": calculated items and label/value filters are not supported", pt.name));
+    if x.path(&["filters", "filter"]).is_some() {
+        cx.warn(format!("PivotTable \"{}\": label/value filters are not supported", pt.name));
+    }
+    // Kept with the table; the report Lantern Grid writes on refresh does not show them yet.
+    pt.calculated_items = cache.calc_items.clone();
+    if !pt.calculated_items.is_empty() {
+        cx.warn(format!("PivotTable \"{}\": calculated items are kept but not shown when the report is refreshed", pt.name));
     }
 
     let mut filters: Vec<PivotFilter> = Vec::new();

@@ -136,6 +136,7 @@ fn workbook() -> Workbook {
         show_values_row: false,
         classic_layout: true,
         calculated_fields: vec![],
+        calculated_items: vec![],
         data_index: Default::default(),
         values_on_rows: false,
         values_position: None,
@@ -661,6 +662,22 @@ fn axis_filters_and_calculated_fields_dedupe_ignoring_case() {
     assert_eq!((pt.rows.len(), pt.columns.len()), (1, 1), "{:?}", report.warnings);
     assert_eq!(pt.filters, vec![PivotFilter { source_col: "K".into(), selected: Some(vec!["a".into()]) }]);
     assert_eq!(pt.calculated_fields, vec![PivotCalcField { name: "Price".into(), formula: "=1".into() }]);
+}
+
+/// A calculated item of the cache (`East+West` on Region) is read onto the PivotTable.
+#[test]
+fn calculated_items_are_read_from_the_cache() {
+    let cache = r#"<pivotCacheDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cacheSource type="worksheet"><worksheetSource ref="A1:B3"/></cacheSource><cacheFields count="2"><cacheField name="Region"><sharedItems><s v="East"/><s v="West"/><s v="Both"/></sharedItems></cacheField><cacheField name="Sales"><sharedItems/></cacheField></cacheFields><calculatedItems count="2"><calculatedItem formula="East+West"><pivotArea cacheIndex="1"><references count="1"><reference field="0"><x v="2"/></reference></references></pivotArea></calculatedItem><calculatedItem formula="1"><pivotArea><references count="1"><reference field="9"><x v="0"/></reference></references></pivotArea></calculatedItem></calculatedItems></pivotCacheDefinition>"#;
+    let table = r#"<pivotTableDefinition name="P" cacheId="1"><location ref="D5:F9"/><pivotFields count="2"><pivotField axis="axisRow"><items><item x="0"/><item x="1"/><item x="2" f="1"/></items></pivotField><pivotField dataField="1"/></pivotFields><rowFields><field x="0"/></rowFields><dataFields><dataField name="Sum of Sales" fld="1"/></dataFields></pivotTableDefinition>"#;
+    let (wb, report) = read_xlsx(&with_pivot(table, Some(cache))).unwrap();
+    let pt = &wb.sheet(0).unwrap().pivots[0];
+    assert_eq!(
+        pt.calculated_items,
+        vec![PivotCalcItem { field: "Region".into(), name: "Both".into(), formula: "=East+West".into() }],
+        "{:?}",
+        report.warnings
+    );
+    assert!(report.warnings.iter().any(|w| w.contains("calculated items are kept")), "{:?}", report.warnings);
 }
 
 #[test]
