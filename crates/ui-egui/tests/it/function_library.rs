@@ -33,9 +33,11 @@ fn input(h: &Harness, cell: &str) -> String {
 /// Clicks a button by its name (a tooltip also names an icon-only button, such as the formula
 /// bar's fx, which is not a button to accessibility).
 fn click(h: &mut Harness, label: &str) {
-    let mut buttons = h.get_all_by_role_and_label(egui::accesskit::Role::Button, label);
-    let button = if label == "OK" { buttons.next_back() } else { buttons.next() };
-    button.expect("button").click();
+    {
+        let mut buttons = h.get_all_by_role_and_label(egui::accesskit::Role::Button, label);
+        let button = if label == "OK" { buttons.next_back() } else { buttons.next() };
+        button.expect("button").click();
+    }
     h.run_steps(3);
 }
 
