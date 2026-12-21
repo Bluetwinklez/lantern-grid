@@ -9,6 +9,7 @@ const METHOD_CALLS: &[&str] = &[
     "selectable_label",
     "radio",
     "radio_value",
+    "selected_text",
     "strong",
     "heading",
     "hint_text",
@@ -22,6 +23,8 @@ const TYPE_CONSTRUCTORS: &[(&str, &str)] = &[
     ("Checkbox", "new"),
     ("Label", "new"),
     ("RichText", "new"),
+    ("WidgetInfo", "labeled"),
+    ("WidgetInfo", "selected"),
 ];
 
 #[derive(Debug, PartialEq)]
@@ -139,7 +142,14 @@ fn tokenize_production(source: &str) -> Vec<Tok> {
                     if chars[at] == '\n' {
                         line += 1;
                     }
-                    text.push(chars[at]);
+                    match chars[at] {
+                        'n' => text.push('\n'),
+                        'r' => text.push('\r'),
+                        't' => text.push('\t'),
+                        '0' => text.push('\0'),
+                        '\n' => {}
+                        escaped => text.push(escaped),
+                    }
                     at += 1;
                 } else {
                     text.push(c);
@@ -222,15 +232,27 @@ fn find_raw_literals_in_source(source: &str) -> Vec<(usize, String, String)> {
         };
 
         if let Some((call_name, mut j)) = call_start {
+            let label_arg = match call_name.as_str() {
+                "checkbox" | "selectable_label" | "radio" | "Button::selectable" | "Checkbox::new" => 1,
+                "radio_value" | "WidgetInfo::labeled" => 2,
+                "WidgetInfo::selected" => 3,
+                _ => 0,
+            };
+            let mut arg = 0;
             let mut depth = 1_usize;
+            let mut brackets = 0_usize;
             while j < tokens.len() && depth > 0 {
                 match &tokens[j] {
                     Tok::Punct('(') => depth += 1,
                     Tok::Punct(')') => depth -= 1,
-                    Tok::Str { text, line } if depth == 1 && has_ascii_letter(text) => {
+                    Tok::Punct('[' | '{') => brackets += 1,
+                    Tok::Punct(']' | '}') => brackets = brackets.saturating_sub(1),
+                    // The values of radio buttons can be literal protocol identifiers.
+                    Tok::Punct(',') if depth == 1 && brackets == 0 => arg += 1,
+                    Tok::Str { text, line } if depth == 1 && arg == label_arg && has_ascii_letter(text) => {
                         violations.push((*line, call_name.clone(), text.clone()));
                     }
-                    Tok::Ident(id) if depth == 1 && id == "format" => {
+                    Tok::Ident(id) if depth == 1 && arg == label_arg && id == "format" => {
                         if let Some(Tok::Punct('!')) = tokens.get(j + 1)
                             && let Some(Tok::Punct('(')) = tokens.get(j + 2)
                             && let Some(Tok::Str { text, line }) = tokens.get(j + 3)
@@ -301,24 +323,37 @@ fn lint_rejects_raw_literals_and_allows_translated_or_symbolic() {
             ui.label("Match case");
             ui.button("OK");
             ui.checkbox(b, "Within workbook");
+            ui.radio_value(&mut mode, "fixed".to_string(), "Always this range:");
             ui.label(format!("Version {}", 1));
             ui.add(egui::Button::new("Delete"));
             ui.label(egui::RichText::new("No names defined").italics());
+            ui.button("▾").on_hover_text("Open the macro in the step editor");
+            ui.button("▾").on_disabled_hover_text(format!("Run until step {step}"));
+            egui::ComboBox::from_id_salt("kind").selected_text("Absolute");
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Step {step}: {text}")));
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, breakpoint, "Breakpoint"));
         }
     "#;
     let hits = find_raw_literals_in_source(bad);
-    assert_eq!(hits.len(), 6, "expected 6 violations, got {hits:?}");
+    assert_eq!(hits.len(), 12, "expected 12 violations, got {hits:?}");
 
     let good = r#"
         fn ui_good(ui: &mut egui::Ui, b: &mut bool, lang: Language) {
             ui.label(lang.tr("Match case"));
             ui.button(lang.tr("OK"));
             ui.checkbox(b, lang.tr("Within workbook"));
+            ui.radio_value(&mut mode, "fixed".to_string(), lang.tr("Always this range:"));
             ui.label(lang.tr_fill("Version {v}", &[("v", "1")]));
             ui.label("%");
             ui.small_button("▲");
             ui.label(format!(" {} ", lang.tr("Cancel")));
             ui.label(format!("{}. {kind}  {} {ranges}", 1, lang.tr("applies to")));
+            response.on_hover_text(format!("{text}\n{id}"));
+            ui.button("▾").on_hover_text(lang.tr("Open the macro in the step editor"));
+            ui.button("▾").on_disabled_hover_text(lang.tr_fill("Run until step {step}", &[("step", step)]));
+            egui::ComboBox::from_id_salt("kind").selected_text(lang.tr("Absolute"));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, lang.tr_fill("Step {step}: {text}", values)));
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, breakpoint, lang.tr("Breakpoint")));
         }
         #[cfg(test)]
         mod tests {

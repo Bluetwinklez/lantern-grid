@@ -294,7 +294,9 @@ pub fn status(app: &mut SheetApp, ui: &mut Ui) {
     ui.add_space(12.0);
     let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
     ui.painter().circle_filled(r.center(), 4.5, t.recording);
-    let text = format!("{} · {n} step{}", lang.tr("Recording"), if n == 1 { "" } else { "s" });
+    let template = if n == 1 { "{steps} step" } else { "{steps} steps" };
+    let count = lang.tr_fill(template, &[("steps", &n.to_string())]);
+    let text = format!("{} · {count}", lang.tr("Recording"));
     ui.label(egui::RichText::new(text).font(theme::ui_font(12.5)).color(t.text));
     let stop = ui.add(egui::Button::new(egui::RichText::new(lang.tr("Stop")).font(theme::ui_font(12.0))).min_size(vec2(40.0, 18.0)));
     if stop.on_hover_text(lang.tr("Stop recording and save the macro")).clicked() {
@@ -454,7 +456,10 @@ pub fn macros_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
                         let label = match (e.kind, &e.shortcut) {
                             (Kind::Macro, Some(k)) => format!("{}    {k}", e.name),
                             (Kind::Macro, None) => e.name.clone(),
-                            (Kind::Script, _) => format!("{}    (script, {} step{})", e.name, e.steps, if e.steps == 1 { "" } else { "s" }),
+                            (Kind::Script, _) => {
+                                let template = if e.steps == 1 { "{name}    (script, {steps} step)" } else { "{name}    (script, {steps} steps)" };
+                                lang.tr_fill(template, &[("name", &e.name), ("steps", &e.steps.to_string())])
+                            }
                         };
                         let selected = e.kind == kind && e.name.eq_ignore_ascii_case(name.trim());
                         let r = ui.add(egui::Button::selectable(selected, label).min_size(vec2(322.0, 20.0)));
@@ -502,14 +507,14 @@ pub fn macros_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
             if ui.add_enabled(found.is_some(), egui::Button::new(lang.tr("Delete")).min_size(w)).clicked()
                 && let Some(e) = &found
             {
-                let (title, command, what) = match e.kind {
-                    Kind::Macro => ("Delete Macro", "macro.delete", "macro"),
-                    Kind::Script => ("Delete Script", "automate.deleteScript", "script"),
+                let (title, command, template) = match e.kind {
+                    Kind::Macro => ("Delete Macro", "macro.delete", "Do you want to delete macro “{name}”?"),
+                    Kind::Script => ("Delete Script", "automate.deleteScript", "Do you want to delete script “{name}”?"),
                 };
                 app.macros.question = Some(Question {
                     doc: app.session.active().map_or(0, |d| d.uid),
                     title: title.into(),
-                    text: format!("Do you want to delete {what} “{}”?", e.name),
+                    text: lang.tr_fill(template, &[("name", &e.name)]),
                     command: command.into(),
                     params: json!({"name": e.name}),
                     choices: vec![("Delete".into(), json!({}))],

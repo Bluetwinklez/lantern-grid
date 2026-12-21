@@ -14,6 +14,7 @@ use serde_json::{Value as Json, json};
 use crate::SheetApp;
 use crate::dialogs::Dialog;
 use crate::grid::Geo;
+use crate::i18n::Language;
 use crate::theme::Tokens;
 
 /// The control `id` on the active sheet.
@@ -287,31 +288,32 @@ pub fn open_assign(app: &SheetApp, params: &Json) -> Option<Dialog> {
 }
 
 /// The `control.assign` params the dialog describes, or why it can't yet.
-pub fn assign_params(d: &Dialog) -> Result<Json, String> {
+pub fn assign_params(d: &Dialog, lang: Language) -> Result<Json, String> {
     let id = d.values.get("id").cloned().unwrap_or(Json::Null);
     if val(d, "mode") == "command" {
         let command = val(d, "command");
         if command.trim().is_empty() {
-            return Err("Choose a command.".into());
+            return Err(lang.tr("Choose a command.").into());
         }
         let text = val(d, "params");
         let params: Json = if text.trim().is_empty() {
             json!({})
         } else {
-            serde_json::from_str(&text).map_err(|e| format!("The parameters aren't valid JSON: {e}"))?
+            serde_json::from_str(&text)
+                .map_err(|e| lang.tr_fill("The parameters aren't valid JSON: {error}", &[("error", &e.to_string())]))?
         };
         if !params.is_object() {
-            return Err("The parameters must be a JSON object, such as {\"range\": \"A1:B2\"}.".into());
+            return Err(lang.tr("The parameters must be a JSON object, such as {\"range\": \"A1:B2\"}.").into());
         }
         return Ok(json!({"id": id, "command": command.trim(), "params": params}));
     }
     let name = val(d, "macro");
     if name.trim().is_empty() {
-        return Err("Type or choose a macro name.".into());
+        return Err(lang.tr("Type or choose a macro name.").into());
     }
     let input = if val(d, "input") == "fixed" { val(d, "range") } else { "selection".into() };
     if input.trim().is_empty() {
-        return Err("Type the range the macro always runs on.".into());
+        return Err(lang.tr("Type the range the macro always runs on.").into());
     }
     Ok(json!({"id": id, "macro": name.trim(), "input": input.trim(), "output": val(d, "output").trim()}))
 }
@@ -409,7 +411,7 @@ pub fn assign_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
         ui.add(egui::TextEdit::multiline(&mut params).code_editor().desired_rows(3).desired_width(f32::INFINITY).id_salt("assign_params"));
         d.values.insert("params".into(), json!(params));
     }
-    let problem = assign_params(d).err();
+    let problem = assign_params(d, lang).err();
     if let Some(p) = &problem {
         ui.label(egui::RichText::new(p).color(t.danger));
     }
@@ -421,7 +423,7 @@ pub fn assign_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
 
 /// OK (offered while `enabled`) and Cancel at the bottom right, as the other dialogs place them:
 /// (OK clicked, Cancel clicked).
-fn ok_cancel(ui: &mut Ui, lang: crate::i18n::Language, enabled: bool) -> (bool, bool) {
+fn ok_cancel(ui: &mut Ui, lang: Language, enabled: bool) -> (bool, bool) {
     let (mut ok, mut cancel) = (false, false);
     ui.add_space(8.0);
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -436,7 +438,7 @@ fn ok_cancel(ui: &mut Ui, lang: crate::i18n::Language, enabled: bool) -> (bool, 
 
 /// Runs `control.assign` from the dialog. False (with the error shown) when it failed.
 fn assign(app: &mut SheetApp, d: &Dialog) -> bool {
-    let result = assign_params(d).and_then(|params| app.run("control.assign", params).map_err(|e| crate::clean_error(&e)));
+    let result = assign_params(d, app.ui.language).and_then(|params| app.run("control.assign", params).map_err(|e| crate::clean_error(&e)));
     match result {
         Ok(_) => true,
         Err(e) => {
@@ -480,8 +482,10 @@ fn whole(text: &str) -> Option<u32> {
 /// The `control.format` params the dialog describes, or the first problem with them (the same
 /// rules the engine checks, so OK is only offered when it will work).
 pub fn format_params(app: &SheetApp, d: &Dialog) -> Result<Json, String> {
-    let id = d.values.get("id").and_then(Json::as_u64).and_then(|i| u32::try_from(i).ok()).ok_or("The control is gone.")?;
-    let c = control(app, id).ok_or("The control is gone.")?;
+    let lang = app.ui.language;
+    let gone = lang.tr("The control is gone.");
+    let id = d.values.get("id").and_then(Json::as_u64).and_then(|i| u32::try_from(i).ok()).ok_or(gone)?;
+    let c = control(app, id).ok_or(gone)?;
     let flag = |k: &str| d.values.get(k).and_then(Json::as_bool).unwrap_or(false);
     if d.values.get("textOnly").and_then(Json::as_bool) == Some(true) {
         return Ok(json!({"id": id, "text": val(d, "text")}));
@@ -492,6 +496,7 @@ pub fn format_params(app: &SheetApp, d: &Dialog) -> Result<Json, String> {
         return Ok(out);
     }
     let mut draft = c.clone();
+    let max = CONTROL_MAX.to_string();
     for (key, label, slot) in [
         ("min", "Minimum value", &mut draft.min),
         ("max", "Maximum value", &mut draft.max),
@@ -501,13 +506,19 @@ pub fn format_params(app: &SheetApp, d: &Dialog) -> Result<Json, String> {
         if key == "page" && c.kind != ControlKind::Slider {
             continue;
         }
-        *slot = whole(&val(d, key)).ok_or_else(|| format!("{label} must be a whole number from 0 to {CONTROL_MAX}."))?;
+        *slot = whole(&val(d, key)).ok_or_else(|| {
+            lang.tr_fill("{label} must be a whole number from 0 to {max}.", &[("label", lang.tr(label)), ("max", &max)])
+        })?;
         out[key] = json!(*slot);
     }
     draft.check_numbers()?;
-    let value = whole(&val(d, "value")).ok_or_else(|| format!("Current value must be a whole number from 0 to {CONTROL_MAX}."))?;
+    let value = whole(&val(d, "value"))
+        .ok_or_else(|| lang.tr_fill("Current value must be a whole number from 0 to {max}.", &[("max", &max)]))?;
     if value < draft.min || value > draft.max {
-        return Err(format!("Current value must be between {} and {}.", draft.min, draft.max));
+        return Err(lang.tr_fill(
+            "Current value must be between {min} and {max}.",
+            &[("min", &draft.min.to_string()), ("max", &draft.max.to_string())],
+        ));
     }
     out["value"] = json!(value);
     out["link"] = json!(val(d, "link").trim());
@@ -586,7 +597,6 @@ pub fn format_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
 #[cfg(test)]
 mod format_title_tests {
     use super::*;
-    use crate::i18n::Language;
     use lantern_grid_engine::Session;
 
     #[test]

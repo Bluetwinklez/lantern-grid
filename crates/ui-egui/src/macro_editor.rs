@@ -27,6 +27,7 @@ use lantern_grid_engine::model::{ColType, CompareOp, InputKind, Macro, NamedInpu
 use serde_json::{Map, Value as Json, json};
 
 use crate::dialogs::Dialog;
+use crate::i18n::Language;
 use crate::icons::{self, Icon};
 use crate::theme::{self, Cat, Tokens};
 use crate::widgets::small_button;
@@ -291,15 +292,16 @@ pub fn command_label(id: &str) -> String {
 }
 
 /// A step in one line: "Set D2 to =B2*C2", "Repeat for each row of Input.data".
-pub fn summary(st: &Step) -> String {
+pub fn summary(st: &Step, lang: Language) -> String {
     match &st.kind {
         StepKind::Command { id, params } => {
             let p = |k: &str| params.get(k).map(short);
             match (id.as_str(), p("cell"), p("input"), p("range")) {
-                ("cell.set", Some(c), Some(i), _) => format!("Set {c} to {i}"),
-                ("selection.set", _, _, Some(r)) => format!("Select {r}"),
+                ("cell.set", Some(c), Some(i), _) => lang.tr_fill("Set {cell} to {value}", &[("cell", &c), ("value", &i)]),
+                ("selection.set", _, _, Some(r)) => lang.tr_fill("Select {range}", &[("range", &r)]),
                 _ => {
                     let label = command_label(id);
+                    let label = if label == id.as_str() { label } else { lang.tr(&label).to_owned() };
                     let args: Vec<String> =
                         params.as_object().map(|o| o.iter().take(3).map(|(k, v)| format!("{k}: {}", short(v))).collect()).unwrap_or_default();
                     if args.is_empty() { label } else { format!("{label} · {}", args.join(", ")) }
@@ -307,7 +309,8 @@ pub fn summary(st: &Step) -> String {
             }
         }
         StepKind::Repeat { over, of, .. } => {
-            format!("Repeat for each {} of {}", if *of == RepeatOf::Rows { "row" } else { "column" }, if over.is_empty() { "…" } else { over })
+            let template = if *of == RepeatOf::Rows { "Repeat for each row of {range}" } else { "Repeat for each column of {range}" };
+            lang.tr_fill(template, &[("range", if over.is_empty() { "…" } else { over })])
         }
         StepKind::If { cell, op, value, .. } => {
             let op = match op {
@@ -317,17 +320,17 @@ pub fn summary(st: &Step) -> String {
                 CompareOp::Ge => "≥",
                 CompareOp::Lt => "<",
                 CompareOp::Le => "≤",
-                CompareOp::Empty => return format!("If {cell} is empty"),
-                CompareOp::NotEmpty => return format!("If {cell} isn't empty"),
-                CompareOp::Contains => "contains",
+                CompareOp::Empty => return lang.tr_fill("If {cell} is empty", &[("cell", cell)]),
+                CompareOp::NotEmpty => return lang.tr_fill("If {cell} isn't empty", &[("cell", cell)]),
+                CompareOp::Contains => return lang.tr_fill("If {cell} contains {value}", &[("cell", cell), ("value", &short(value))]),
             };
-            format!("If {cell} {op} {}", short(value))
+            lang.tr_fill("If {cell} {operator} {value}", &[("cell", cell), ("operator", op), ("value", &short(value))])
         }
         StepKind::Stop { message, .. } => {
             if message.is_empty() {
-                "Stop".into()
+                lang.tr("Stop").into()
             } else {
-                format!("Stop: {message}")
+                lang.tr_fill("Stop: {message}", &[("message", message)])
             }
         }
     }
@@ -357,22 +360,22 @@ pub fn category(st: &Step) -> (Icon, Cat) {
 
 /// Problems the editor can see without running: an unknown command, one a macro may not run,
 /// one that needs a permission the macro doesn't list, a Repeat or If with nothing to work on.
-pub fn static_error(m: &Macro, st: &Step) -> Option<String> {
+pub fn static_error(m: &Macro, st: &Step, lang: Language) -> Option<String> {
     match &st.kind {
         StepKind::Command { id, params } => {
             if lantern_grid_engine::find_command(id).is_none() {
-                return Some(format!("There is no command “{id}”."));
+                return Some(lang.tr_fill("There is no command “{id}”.", &[("id", id)]));
             }
             match macro_policy(id, params, lantern_grid_engine::Trust::Local) {
-                Policy::Deny(why) => Some(format!("{id} can't run in a macro: {why}.")),
+                Policy::Deny(why) => Some(lang.tr_fill("{id} can't run in a macro: {why}.", &[("id", id), ("why", lang.tr(&why))])),
                 Policy::NeedsPermission(what) if !m.permissions.iter().any(|p| p == id) => {
-                    Some(format!("{id} {what}: the macro must list it in its permissions."))
+                    Some(lang.tr_fill("{id} {what}: the macro must list it in its permissions.", &[("id", id), ("what", lang.tr(&what))]))
                 }
                 _ => None,
             }
         }
-        StepKind::Repeat { over, .. } if over.trim().is_empty() => Some("Choose the range to repeat over.".into()),
-        StepKind::If { cell, .. } if cell.trim().is_empty() => Some("Choose the cell to test.".into()),
+        StepKind::Repeat { over, .. } if over.trim().is_empty() => Some(lang.tr("Choose the range to repeat over.").into()),
+        StepKind::If { cell, .. } if cell.trim().is_empty() => Some(lang.tr("Choose the cell to test.").into()),
         _ => None,
     }
 }
@@ -1306,12 +1309,14 @@ fn status_line(app: &SheetApp, ui: &mut Ui, ed: &Editor, t: &Tokens) {
             Some(k) => k.to_string(),
             None => String::new(),
         };
-        let mut head = format!("Paused before step {step} · {what}");
+        let mut head = lang.tr_fill("Paused before step {step} · {what}", &[("step", step), ("what", &what)]);
         if let (Some(at), Some(of)) = (cur["iteration"]["at"].as_u64(), cur["iteration"]["of"].as_u64()) {
-            head.push_str(&format!(" · pass {at} of {of}"));
+            head.push_str(" · ");
+            head.push_str(&lang.tr_fill("pass {at} of {of}", &[("at", &at.to_string()), ("of", &of.to_string())]));
         }
         if st["atBreakpoint"] == true {
-            head.push_str(" · at a breakpoint");
+            head.push_str(" · ");
+            head.push_str(lang.tr("at a breakpoint"));
         }
         ui.label(egui::RichText::new(head).strong().color(t.text));
         let resolved = cur.get("params").or(cur.get("over")).or(cur.get("cell")).map(|p| p.to_string());
@@ -1399,8 +1404,12 @@ fn step_list(app: &mut SheetApp, ui: &mut Ui, ed: &mut Editor, debugging: bool) 
             }
             let indent = row.depth as f32 * 16.0;
             if let Some(label) = row.branch {
-                p.text(pos2(rect.left() + 58.0 + indent, rect.center().y), egui::Align2::LEFT_CENTER, lang.tr(label), theme::ui_bold(12.0), t.text_dim);
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{label} branch {}", row.parent)));
+                let label = lang.tr(label);
+                p.text(pos2(rect.left() + 58.0 + indent, rect.center().y), egui::Align2::LEFT_CENTER, label, theme::ui_bold(12.0), t.text_dim);
+                resp.widget_info(|| {
+                    let name = lang.tr_fill("{label} branch {step}", &[("label", label), ("step", &row.parent)]);
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, name)
+                });
                 continue;
             }
             let Some(st) = step_at(&ed.draft.steps, &row.key) else { continue };
@@ -1416,7 +1425,10 @@ fn step_list(app: &mut SheetApp, ui: &mut Ui, ed: &mut Editor, debugging: bool) 
                 let c = pos2(gutter.right() + 1.0, gutter.center().y);
                 p.add(egui::Shape::convex_polygon(vec![c + vec2(-6.0, -5.0), c + vec2(1.0, 0.0), c + vec2(-6.0, 5.0)], t.accent, Stroke::NONE));
             }
-            g.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, st.breakpoint, format!("Breakpoint {}", row.key)));
+            g.widget_info(|| {
+                let name = lang.tr_fill("Breakpoint {step}", &[("step", &row.key)]);
+                egui::WidgetInfo::selected(egui::Role::CheckBox, true, st.breakpoint, name)
+            });
             if g.on_hover_text(lang.tr("Breakpoint: the debugger stops before this step")).clicked()
                 && let Some(s) = step_mut(&mut ed.draft.steps, &row.key)
             {
@@ -1426,14 +1438,17 @@ fn step_list(app: &mut SheetApp, ui: &mut Ui, ed: &mut Editor, debugging: bool) 
             p.text(pos2(rect.left() + 48.0, rect.center().y), egui::Align2::RIGHT_CENTER, &row.key, theme::ui_font(11.5), t.text_dim);
             let (icon, cat) = category(&st);
             icons::paint(p, Rect::from_center_size(pos2(rect.left() + 62.0 + indent, rect.center().y), vec2(16.0, 16.0)), icon, t.cat(cat));
-            let text = summary(&st);
+            let text = summary(&st, lang);
             let text_color = if st.enabled { t.text } else { t.text_disabled };
             let text_left = rect.left() + 76.0 + indent;
             let text_clip = Rect::from_min_max(pos2(text_left, rect.top()), pos2(rect.right() - 46.0, rect.bottom()));
             p.with_clip_rect(text_clip).text(pos2(text_left, rect.center().y), egui::Align2::LEFT_CENTER, &text, theme::ui_font(12.5), text_color);
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Step {}: {text}", row.key)));
+            resp.widget_info(|| {
+                let name = lang.tr_fill("Step {step}: {text}", &[("step", &row.key), ("text", &text)]);
+                egui::WidgetInfo::labeled(egui::Role::Button, true, name)
+            });
             // Error marker.
-            let error = ed.errors.get(&row.key).cloned().or_else(|| static_error(&ed.draft, &st));
+            let error = ed.errors.get(&row.key).cloned().or_else(|| static_error(&ed.draft, &st, lang));
             if let Some(err) = error {
                 let c = pos2(rect.right() - 36.0, rect.center().y);
                 p.circle_filled(c, 7.0, t.danger);
@@ -1849,7 +1864,7 @@ fn step_tab(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, ed: &mut Editor) {
             ed.dirty = true;
         }
     });
-    if let Some(e) = ed.errors.get(&path).cloned().or_else(|| static_error(&ed.draft, &st)) {
+    if let Some(e) = ed.errors.get(&path).cloned().or_else(|| static_error(&ed.draft, &st, lang)) {
         ui.label(egui::RichText::new(e).color(t.danger));
     }
     ui.add_space(4.0);
@@ -2520,23 +2535,26 @@ mod tests {
 
     #[test]
     fn summaries_and_categories() {
+        let en = Language::En;
         let s = steps();
-        assert_eq!(summary(&s[0]), "Set A1 to x");
-        assert_eq!(summary(&s[1]), "Repeat for each row of Input");
-        assert_eq!(summary(&s[2]), "If B1 is empty");
+        assert_eq!(summary(&s[0], en), "Set A1 to x");
+        assert_eq!(summary(&s[1], en), "Repeat for each row of Input");
+        assert_eq!(summary(&s[2], en), "If B1 is empty");
         assert_eq!(category(&s[0]), (Icon::Sheet, Cat::Blue));
         assert_eq!(category(&s[1]).1, Cat::Purple);
         let long = Step::command("home.bold", json!({"range": "A1:B2"}));
-        assert!(summary(&long).contains("range: A1:B2"), "{}", summary(&long));
+        assert!(summary(&long, en).contains("range: A1:B2"), "{}", summary(&long, en));
+        assert_eq!(summary(&s[0], Language::De), "A1 auf x setzen");
     }
 
     #[test]
     fn static_errors_flag_unknown_and_denied_commands() {
+        let en = Language::En;
         let m = Macro::default();
-        assert!(static_error(&m, &Step::command("no.such", json!({}))).is_some_and(|e| e.contains("no command")));
-        assert!(static_error(&m, &Step::command("file.save", json!({}))).is_some_and(|e| e.contains("can't run in a macro")));
-        assert!(static_error(&m, &Step::command("data.getData", json!({"path": "/tmp/x.csv"}))).is_some_and(|e| e.contains("permissions")));
-        assert_eq!(static_error(&m, &Step::command("cell.set", json!({"cell": "A1"}))), None);
+        assert!(static_error(&m, &Step::command("no.such", json!({})), en).is_some_and(|e| e.contains("no command")));
+        assert!(static_error(&m, &Step::command("file.save", json!({})), en).is_some_and(|e| e.contains("can't run in a macro")));
+        assert!(static_error(&m, &Step::command("data.getData", json!({"path": "/tmp/x.csv"})), en).is_some_and(|e| e.contains("permissions")));
+        assert_eq!(static_error(&m, &Step::command("cell.set", json!({"cell": "A1"})), en), None);
     }
 
     #[test]
