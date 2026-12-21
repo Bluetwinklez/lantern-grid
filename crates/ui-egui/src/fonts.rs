@@ -282,10 +282,107 @@ fn scan_file_faces(path: &std::path::Path) -> Vec<(u32, String, Vec<String>, Str
     out
 }
 
+/// What an earlier run's scan found, by file path: a file whose size and modification time are
+/// unchanged isn't opened again. Kept as JSON in the file [`set_scan_cache`] names; a missing or
+/// damaged one is an empty cache.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct ScanCache {
+    version: u32,
+    files: std::collections::BTreeMap<String, CachedFile>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct CachedFile {
+    len: u64,
+    /// Seconds and nanoseconds since 1970.
+    modified: (u64, u32),
+    /// As [`scan_file_faces`] gives them; empty for a file that isn't a readable font.
+    faces: Vec<(u32, String, Vec<String>, String)>,
+}
+
+/// Changes when the scan reads something else from a file.
+#[cfg(not(target_arch = "wasm32"))]
+const SCAN_CACHE_VERSION: u32 = 1;
+
+/// A cache file past this size isn't ours.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_SCAN_CACHE: u64 = 32 << 20;
+
+#[cfg(not(target_arch = "wasm32"))]
+impl ScanCache {
+    fn load(path: &std::path::Path) -> ScanCache {
+        let read = || -> Option<ScanCache> {
+            if std::fs::metadata(path).ok()?.len() > MAX_SCAN_CACHE {
+                return None;
+            }
+            serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+        };
+        read().filter(|c| c.version == SCAN_CACHE_VERSION).unwrap_or_default()
+    }
+
+    /// Best effort: without it the next run only scans again.
+    fn save(&self, path: &std::path::Path) {
+        let Some(name) = path.to_str() else { return };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Ok(bytes) = serde_json::to_vec(self)
+            && let Err(e) = lantern_grid_engine::io::write_file(name, &bytes)
+        {
+            log::warn!("the font list wasn't kept for the next start: {e}");
+        }
+    }
+
+    /// The faces of the font file at `path`, from this cache when the file is unchanged, else
+    /// scanned. They are noted in `next`, the cache the finished scan leaves.
+    fn faces(&self, path: &std::path::Path, meta: &std::fs::Metadata, next: &mut ScanCache) -> Vec<(u32, String, Vec<String>, String)> {
+        let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| (d.as_secs(), d.subsec_nanos()));
+        let (Some(name), Some(modified)) = (path.to_str(), modified) else { return scan_file_faces(path) };
+        let file = match self.files.get(name) {
+            Some(f) if f.len == meta.len() && f.modified == modified => f.clone(),
+            _ => CachedFile { len: meta.len(), modified, faces: scan_file_faces(path) },
+        };
+        let faces = file.faces.clone();
+        next.files.insert(name.to_string(), file);
+        faces
+    }
+}
+
+/// Where the scan's result is kept between runs; see [`set_scan_cache`].
+#[cfg(not(target_arch = "wasm32"))]
+static SCAN_CACHE: OnceLock<PathBuf> = OnceLock::new();
+
+/// Keeps the scan's result in the file `path` between runs. Called by the desktop app before the
+/// scan starts; without it every run scans every font file.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_scan_cache(path: PathBuf) {
+    let _ = SCAN_CACHE.set(path);
+}
+
+/// [`scan_dirs`] with what the last run left in the file `cache`, which is updated when a font
+/// was added, changed or removed.
+#[cfg(not(target_arch = "wasm32"))]
+fn scan_dirs_cached(dirs: &[PathBuf], cache: &std::path::Path) -> Vec<Face> {
+    let known = ScanCache::load(cache);
+    let (faces, next) = scan_dirs_with(dirs, &known);
+    if next != known {
+        next.save(cache);
+    }
+    faces
+}
+
 /// Catalog every face under `dirs`, recursing into subfolders. A folder reached twice (through a
 /// symlink) is read once, so a link back to a parent ends the walk.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn scan_dirs(dirs: &[PathBuf]) -> Vec<Face> {
+    scan_dirs_with(dirs, &ScanCache::default()).0
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn scan_dirs_with(dirs: &[PathBuf], known: &ScanCache) -> (Vec<Face>, ScanCache) {
+    let mut next = ScanCache { version: SCAN_CACHE_VERSION, ..Default::default() };
     let mut out: Vec<Face> = Vec::new();
     let mut stack: Vec<PathBuf> = dirs.to_vec();
     let mut seen_dirs: HashSet<PathBuf> = HashSet::new();
@@ -305,15 +402,16 @@ pub fn scan_dirs(dirs: &[PathBuf]) -> Vec<Face> {
                 .extension()
                 .and_then(std::ffi::OsStr::to_str)
                 .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "ttf" | "otf" | "ttc" | "otc"));
-            if !is_font || std::fs::metadata(&path).map(|m| m.len() > MAX_FONT_FILE).unwrap_or(true) {
+            if !is_font {
                 continue;
             }
-            for (index, family, names, style) in scan_file_faces(&path) {
+            let Some(meta) = std::fs::metadata(&path).ok().filter(|m| m.len() <= MAX_FONT_FILE) else { continue };
+            for (index, family, names, style) in known.faces(&path, &meta, &mut next) {
                 out.push(Face { family, names, path: path.clone(), index, weight: style_weight(&style), italic: style_italic(&style) });
             }
         }
     }
-    out
+    (out, next)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -325,7 +423,13 @@ static CATALOG: OnceLock<Vec<Face>> = OnceLock::new();
 
 /// The catalog of installed faces, scanned on first use. Blocks until the scan finishes.
 pub fn catalog() -> &'static [Face] {
-    CATALOG.get_or_init(|| scan_dirs(&system_font_dirs()))
+    CATALOG.get_or_init(|| {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(cache) = SCAN_CACHE.get() {
+            return scan_dirs_cached(&system_font_dirs(), cache);
+        }
+        scan_dirs(&system_font_dirs())
+    })
 }
 
 /// The catalog if the scan has finished, else `None` — never blocks, for use while painting.
@@ -644,6 +748,45 @@ mod tests {
         // The bounded read finds what a whole-file parse finds.
         let whole: Vec<String> = file_faces(data).into_iter().map(|(_, family, ..)| family).collect();
         assert_eq!(whole, ["Ubuntu"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The next run's scan opens only the fonts that changed since the last one.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_unchanged_font_is_not_read_again_by_the_next_scan() {
+        let dir = std::env::temp_dir().join(format!("lantern-grid-fonts-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let fonts = dir.join("fonts");
+        std::fs::create_dir_all(&fonts).expect("temp dir");
+        std::fs::write(fonts.join("Ubuntu-Light.ttf"), epaint_default_fonts::UBUNTU_LIGHT).expect("write");
+        std::fs::write(fonts.join("damaged.ttf"), b"ttcf\x00\x01\x00\x00\xff\xff\xff\xff").expect("write");
+        let cache = dir.join("settings").join("font-scan.json");
+        let scan = || {
+            let before = SCAN_BYTES.with(std::cell::Cell::get);
+            let mut families: Vec<String> = scan_dirs_cached(std::slice::from_ref(&fonts), &cache).into_iter().map(|f| f.family).collect();
+            families.sort();
+            (families, SCAN_BYTES.with(std::cell::Cell::get) - before)
+        };
+        let (first, read) = scan();
+        assert_eq!(first, ["Ubuntu"]);
+        assert!(read > 0 && cache.is_file());
+        assert_eq!(scan(), (first.clone(), 0), "nothing changed: no font file is read, the damaged one included");
+        // A new file is read, the others are not; a removed one leaves the list.
+        std::fs::write(fonts.join("added.ttf"), font_with_names(&[(EN, 1, "Added"), (EN, 2, "Regular")])).expect("write");
+        let (second, added) = scan();
+        assert_eq!(second, ["Added", "Ubuntu"]);
+        assert!(added > 0 && added < read, "{added} of {read}");
+        std::fs::remove_file(fonts.join("added.ttf")).expect("remove");
+        assert_eq!(scan(), (first.clone(), 0));
+        assert!(!std::fs::read_to_string(&cache).expect("cache").contains("Added"));
+        // A changed file (another size here) is read again, and a damaged cache only costs a scan.
+        std::fs::write(fonts.join("Ubuntu-Light.ttf"), font_with_names(&[(EN, 1, "Changed"), (EN, 2, "Regular")])).expect("write");
+        assert_eq!(scan().0, ["Changed"]);
+        std::fs::write(&cache, b"{").expect("write");
+        let (last, read) = scan();
+        assert_eq!(last, ["Changed"]);
+        assert!(read > 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

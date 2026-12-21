@@ -517,6 +517,8 @@ fn main() -> eframe::Result<()> {
     // left there are offered back. Runs without preferences keep none.
     if let Some(dir) = config_dir().filter(|_| prefs_enabled()) {
         app.start_recovery(dir.join("recovery"));
+        // The font scan starts with the first frame; what it finds is kept for the next run.
+        lantern_grid_ui_egui::fonts::set_scan_cache(dir.join("font-scan.json"));
     }
     // Stamp the startup workbook's author from the persisted user name.
     if app.session.documents().is_empty() {
