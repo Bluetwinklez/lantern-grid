@@ -100,7 +100,7 @@ impl SheetApp {
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn poll_file_jobs(&mut self, ctx: &egui::Context) {
         if let Some(outcome) = self.file_jobs.open.as_ref().and_then(|job| job.poll(ctx)) {
-            self.file_jobs.open = None;
+            let failure = self.file_jobs.open.take().map(|job| job.failure()).unwrap_or_default();
             match outcome {
                 Ok((params, prepared)) => {
                     // Opening adds a new document. Recheck drafts and duplicate paths against the
@@ -115,7 +115,7 @@ impl SheetApp {
                         self.finish_open_request(params, result);
                     }
                 }
-                Err(e) => self.alert(e.into()),
+                Err(_) => self.alert(failure),
             }
         }
         if self.file_jobs.open.is_none()
@@ -166,9 +166,9 @@ impl SheetApp {
                         self.alert(error);
                     }
                 }
-                Err(e) if !pending.autosave => self.alert(e.into()),
+                Err(_) if !pending.autosave => self.alert(pending.job.failure()),
                 Ok(Err(e)) => self.autosave_failed(pending.doc, e.to_string()),
-                Err(e) => self.autosave_failed(pending.doc, e.to_string()),
+                Err(_) => self.autosave_failed(pending.doc, pending.job.failure()),
             }
         }
     }

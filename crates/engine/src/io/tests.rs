@@ -373,6 +373,23 @@ fn failed_save_leaves_no_temporary_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A save that finds the temporary name taken (another save of the same workbook in flight) fails
+/// and leaves that file alone: only a temporary file the save created is removed.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_save_leaves_another_saves_temporary_file_alone() {
+    let dir = std::env::temp_dir().join(format!("lantern-grid-write-other-temp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let dest = dir.join("Book.xlsx");
+    let other = dir.join("Book.xlsx.sctmp");
+    std::fs::write(&other, b"another save in flight").unwrap();
+    assert!(write_file(dest.to_str().unwrap(), b"workbook").is_err());
+    assert_eq!(std::fs::read(&other).unwrap(), b"another save in flight", "the other save's file is kept");
+    assert!(!dest.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A save replaces an existing workbook with exactly the new bytes, and a save into a folder
 /// that doesn't exist fails without creating anything. The flush to disk before the rename is
 /// not covered: a power loss can't be simulated in a unit test.
