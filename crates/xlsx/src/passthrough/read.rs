@@ -450,7 +450,7 @@ impl KeptReader {
         controls: &crate::controls::ReadControls,
     ) {
         let read_controls = &controls.modelled;
-        let scan = match cx.pkg.read(part) {
+        let scan = match cx.pkg.read_again(part) {
             Ok(Some(bytes)) => scan_sheet(&bytes),
             _ => None,
         };

@@ -243,7 +243,7 @@ pub fn read_sheet(cx: &mut Ctx<'_>, part: &str, name: &str) -> Result<(Sheet, cr
         visibility: LanternVisibility::Visible,
         part: Some(part.to_string()),
     };
-    let prev_warnings = cx.pkg.lantern_mut().warnings().len();
+    let prev_warnings = cx.pkg.lantern()?.warnings().len();
     let remaining_cells = MAX_CELLS.saturating_sub(cx.cells);
     let mut total_cells = 0u64;
     let python_usage = cx.python.usage();
@@ -260,7 +260,7 @@ pub fn read_sheet(cx: &mut Ctx<'_>, part: &str, name: &str) -> Result<(Sheet, cr
     };
     let parsed = cx
         .pkg
-        .lantern_mut()
+        .lantern()?
         .sheet(&entry, |row| {
             total_cells = total_cells.saturating_add(row.cells.len() as u64);
             if total_cells > remaining_cells {
@@ -302,7 +302,7 @@ pub fn read_sheet(cx: &mut Ctx<'_>, part: &str, name: &str) -> Result<(Sheet, cr
     }
     cx.shared_formula_bytes = shared_formula_bytes;
     charge_cells(cx, total_cells.saturating_add(sheet_part.dropped_cells))?;
-    let new_warnings: Vec<String> = cx.pkg.lantern_mut().warnings().get(prev_warnings..).unwrap_or_default().to_vec();
+    let new_warnings: Vec<String> = cx.pkg.lantern()?.warnings().get(prev_warnings..).unwrap_or_default().to_vec();
     for w in new_warnings {
         cx.warn(w);
     }
@@ -444,7 +444,7 @@ fn apply_lantern_sheet_part(
 }
 
 fn read_sheet_notes_and_tables(cx: &mut Ctx<'_>, sp: &LanternSheetPart, rels: &[Rel], sheet: &mut Sheet) -> Result<(), IoError> {
-    let tables = cx.pkg.lantern_mut().tables(sp).map_err(lantern_error)?;
+    let tables = cx.pkg.lantern()?.tables(sp).map_err(lantern_error)?;
     for (_, t) in tables {
         let mut model = parts::from_lantern_table(cx, &t);
         model.id = cx.next_object_id();
@@ -453,7 +453,7 @@ fn read_sheet_notes_and_tables(cx: &mut Ctx<'_>, sp: &LanternSheetPart, rels: &[
         }
         sheet.tables.push(model);
     }
-    if let Some(comments) = cx.pkg.lantern_mut().comments(sp).map_err(lantern_error)? {
+    if let Some(comments) = cx.pkg.lantern()?.comments(sp).map_err(lantern_error)? {
         parts::apply_lantern_comments(&comments, sheet);
     }
     for rel in rels.iter().filter(|r| r.kind == "threadedComment") {
@@ -462,7 +462,7 @@ fn read_sheet_notes_and_tables(cx: &mut Ctx<'_>, sp: &LanternSheetPart, rels: &[
         }
     }
     if !sheet.comments.is_empty() {
-        match cx.pkg.lantern_mut().note_shapes(sp) {
+        match cx.pkg.lantern()?.note_shapes(sp) {
             Ok(shapes) => parts::apply_lantern_note_shapes(&shapes, sheet),
             Err(e) => cx.warn(format!("sheet \"{}\": note drawing could not be read ({e})", sheet.name)),
         }
