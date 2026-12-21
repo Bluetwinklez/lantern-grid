@@ -1767,6 +1767,22 @@ fn scripts_written_in_this_session_run_without_a_trust_step() {
     assert_eq!(v(&s, "B1"), Value::Text("ran".into()));
 }
 
+/// A script stops at its time limit (checked between steps) instead of running on.
+#[test]
+fn a_script_stops_at_its_time_limit() {
+    let mut s = s();
+    let steps: Vec<_> = (0..2_000).map(|i| json!({"command": "cell.set", "params": {"cell": "A1", "input": i.to_string()}})).collect();
+    s.execute("automate.newScript", json!({"name": "Long", "commands": steps})).unwrap();
+    let err = s.execute("automate.runScript", json!({"name": "Long", "timeLimit": 0.001})).unwrap_err().to_string();
+    assert!(err.contains("longer than"), "{err}");
+    assert_ne!(v(&s, "A1"), Value::Number(1_999.0), "the last step did not run");
+    // Within its limit it runs to the end.
+    s.execute("automate.newScript", json!({"name": "Short", "commands": [{"command": "cell.set", "params": {"cell": "B1", "input": "done"}}]}))
+        .unwrap();
+    s.execute("automate.runScript", json!({"name": "Short"})).unwrap();
+    assert_eq!(v(&s, "B1"), Value::Text("done".into()));
+}
+
 #[test]
 fn untrusted_workbook_scripts_are_refused_until_trusted() {
     let mut s = opened_with_script();

@@ -151,14 +151,32 @@ fn anchor_rect(sh: &Sheet, a: &Anchor) -> (f64, f64, f64, f64) {
     (sh.col_left(a.cell.col) + a.dx as f64, sh.row_top(a.cell.row) + a.dy as f64, a.width.max(0.0) as f64, a.height.max(0.0) as f64)
 }
 
+/// Longest side of a floating picture printed: the grid draws none longer either.
+const MAX_PRINT_SIDE: u32 = 16_384;
+/// Most bytes one picture's decoder may allocate, as for the pictures the grid draws.
+const MAX_PRINT_DECODE_BYTES: u64 = 512 * 1024 * 1024;
+
 /// Decodes an embedded picture to RGBA, downscaled to at most `max_w`×`max_h` pixels, unless the
-/// PDF has no `room` left for it.
+/// PDF has no `room` left for it. The decoder works within the limits the grid's own picture
+/// decoding has (side and allocation), not at whatever size the file claims.
 fn decode_image(data: &[u8], max_w: u32, max_h: u32, room: u64) -> Option<Decoded> {
     let (w, h) = crate::io::image_size(data)?;
-    if w == 0 || h == 0 || w as u64 * h as u64 > 60_000_000 || !fits(room, w.min(max_w.max(1)), h.min(max_h.max(1))) {
+    if w == 0
+        || h == 0
+        || w > MAX_PRINT_SIDE
+        || h > MAX_PRINT_SIDE
+        || w as u64 * h as u64 > 60_000_000
+        || !fits(room, w.min(max_w.max(1)), h.min(max_h.max(1)))
+    {
         return None;
     }
-    let img = image::load_from_memory(data).ok()?;
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_PRINT_SIDE);
+    limits.max_image_height = Some(MAX_PRINT_SIDE);
+    limits.max_alloc = Some(MAX_PRINT_DECODE_BYTES);
+    reader.limits(limits);
+    let img = reader.decode().ok()?;
     let img = if img.width() > max_w.max(1) || img.height() > max_h.max(1) { img.thumbnail(max_w.max(1), max_h.max(1)) } else { img };
     let rgba = img.to_rgba8();
     let (pw, ph) = (rgba.width(), rgba.height());
@@ -353,5 +371,25 @@ fn draw_shape(pg: &mut Page, wb: &Workbook, shp: &lantern_grid_model::Shape, b: 
         let [tx, ty] = turn([lx, yy]);
         pg.text_rotated_with_direction(Baseline { origin: Point::new(tx, ty), angle }, size, font, color, &l.text, l.direction);
         yy += size * 1.2;
+    }
+}
+
+#[cfg(test)]
+mod decode_tests {
+    use super::*;
+
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(image::RgbaImage::new(w, h)).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        png
+    }
+
+    /// A printed picture is decoded within the grid's picture limits: a small one is drawn,
+    /// one with a side longer than the grid draws is left out instead of decoded at full size.
+    #[test]
+    fn printed_pictures_decode_within_the_picture_limits() {
+        let (px, w, h) = decode_image(&png(4, 3), 100, 100, u64::MAX).expect("a small picture is drawn");
+        assert_eq!((w, h, px.len()), (4, 3, 48));
+        assert!(decode_image(&png(MAX_PRINT_SIDE + 1, 1), 100, 100, u64::MAX).is_none());
     }
 }

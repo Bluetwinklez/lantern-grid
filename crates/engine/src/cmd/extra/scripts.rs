@@ -124,6 +124,10 @@ pub(super) fn run_script(s: &mut Session, p: &Json) -> Result<Json> {
         }
     }
     let _sandbox = crate::io::ScriptSandbox::enter();
+    // A script has a macro's time limit (`timeLimit` seconds, default 60), checked before each
+    // step: a long script stops instead of holding the window indefinitely.
+    let clock = crate::macros::run::Stopwatch::start();
+    let limit_ms = crate::macros::run::time_limit(p);
     let mut n = 0;
     // What ran, for a recorder in progress: the recording keeps these steps with the run, so
     // editing or deleting the script before the recording stops does not change what it saved.
@@ -132,6 +136,12 @@ pub(super) fn run_script(s: &mut Session, p: &Json) -> Result<Json> {
         let id = st["command"].as_str().unwrap_or("");
         if id.starts_with("automate.") {
             continue;
+        }
+        if clock.elapsed_ms().is_some_and(|ms| ms > limit_ms) {
+            return Err(bad(
+                "automate.runScript",
+                format!("The script ran longer than {} seconds and was stopped after {n} steps.", (limit_ms / 1000.0).max(0.001)),
+            ));
         }
         let before = s.ui_requests.len();
         let wb_before = s.doc().ok().map(|d| (d.uid, d.wb.clone()));

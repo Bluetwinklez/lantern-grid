@@ -470,7 +470,7 @@ impl Stopwatch {
     }
 
     /// Milliseconds since the start, or `None` where there is no clock.
-    fn elapsed_ms(&self) -> Option<f64> {
+    pub(crate) fn elapsed_ms(&self) -> Option<f64> {
         #[cfg(not(target_arch = "wasm32"))]
         let ms = Some(self.start.elapsed().as_secs_f64() * 1000.0);
         #[cfg(target_arch = "wasm32")]
@@ -1670,7 +1670,7 @@ pub fn check_params(p: &Json, m: &Macro) -> Result<()> {
 }
 
 /// The run's `timeLimit` (seconds) in milliseconds, or the default.
-fn time_limit(p: &Json) -> f64 {
+pub(crate) fn time_limit(p: &Json) -> f64 {
     p.get("timeLimit").and_then(Json::as_f64).map(|t| (t * 1000.0).clamp(1.0, 600_000.0)).unwrap_or(DEFAULT_TIME_LIMIT_MS)
 }
 

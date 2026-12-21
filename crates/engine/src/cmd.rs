@@ -631,7 +631,7 @@ pub(crate) fn allowed_params(id: &str) -> Option<&'static [&'static str]> {
         "data.fromTableRange" => &["range", "cell"],
         "automate.recordActions" => &["stop", "name"],
         "automate.newScript" => &["name", "commands"],
-        "automate.runScript" => &["name", "trusted"],
+        "automate.runScript" => &["name", "trusted", "timeLimit"],
         "automate.trustScripts" => &["trusted"],
         "automate.deleteScript" => &["name"],
         "insert.checkbox" | "cell.toggleCheckbox" => &["sheet", "range", "cell"],
