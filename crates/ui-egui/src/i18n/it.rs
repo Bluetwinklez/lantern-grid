@@ -467,6 +467,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Show formula bar" => "Mostra barra della formula",
         "Highlight the active cell's row" => "Evidenzia la riga della cella attiva",
         "Enable AutoComplete for cell values" => "Abilita Completamento automatico per i valori delle celle",
+        "Keep the previous version as a backup copy (.bak) when saving" => "Conserva la versione precedente come copia di backup (.bak) al salvataggio",
         "Save .xlsx workbooks automatically after every change" => "Salva automaticamente le cartelle di lavoro .xlsx dopo ogni modifica",
         "Workbook calculation" => "Calcolo della cartella di lavoro",
         "Enable iterative calculation" => "Abilita calcolo iterativo",

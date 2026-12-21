@@ -474,6 +474,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Options|Save" => "Opslaan",
         "Show formula bar" => "Formulebalk weergeven",
         "Enable AutoComplete for cell values" => "Automatisch aanvullen van celwaarden inschakelen",
+        "Keep the previous version as a backup copy (.bak) when saving" => "Bij het opslaan de vorige versie als reservekopie (.bak) bewaren",
         "Save .xlsx workbooks automatically after every change" => ".xlsx-werkmappen na elke wijziging automatisch opslaan",
         "Workbook calculation" => "Werkmapberekening",
         "Enable iterative calculation" => "Iteratieve berekening inschakelen",

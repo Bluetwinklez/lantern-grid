@@ -239,7 +239,8 @@ impl SheetApp {
         self.store_view_state();
         let doc = self.session.doc().map_err(|e| e.to_string())?;
         let uid = doc.uid;
-        let job = SaveJob::for_params(doc, path, params).map_err(|e| e.to_string())?;
+        let backup = self.session.prefs.backup_on_save && !autosave;
+        let job = SaveJob::for_params(doc, path, params).map_err(|e| e.to_string())?.with_backup(backup);
         // A format that would lose content asks first ([`SheetApp::ask_lossy_save`]).
         job.check_format(params.get("keepFormat").and_then(Json::as_bool) == Some(true)).map_err(|e| e.to_string())?;
         job.check_disk().map_err(|e| e.to_string())?;
@@ -494,7 +495,11 @@ impl SheetApp {
     fn autosave_now(&mut self) {
         self.store_view_state();
         let uid = self.session.active().map_or(0, |d| d.uid);
-        match self.session.run("file.save", json!({})) {
+        // AutoSave keeps no backup: it would replace the one from the person's last save.
+        let backup = std::mem::take(&mut self.session.prefs.backup_on_save);
+        let saved = self.session.run("file.save", json!({}));
+        self.session.prefs.backup_on_save = backup;
+        match saved {
             Ok(_) => self.autosave_succeeded(uid),
             Err(e) => self.autosave_failed(uid, e),
         }

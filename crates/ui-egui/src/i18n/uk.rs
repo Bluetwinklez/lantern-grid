@@ -481,6 +481,7 @@ ukrainian_catalog! {
         "Options|Save" => "Збереження",
         "Show formula bar" => "Показувати рядок формул",
         "Enable AutoComplete for cell values" => "Увімкнути автозавершення значень комірок",
+        "Keep the previous version as a backup copy (.bak) when saving" => "Під час збереження залишати попередню версію як резервну копію (.bak)",
         "Save .xlsx workbooks automatically after every change" => "Автоматично зберігати книги .xlsx після кожної зміни",
         "Workbook calculation" => "Обчислення в книзі",
         "Enable iterative calculation" => "Увімкнути ітеративні обчислення",

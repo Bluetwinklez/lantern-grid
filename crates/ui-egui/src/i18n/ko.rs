@@ -498,6 +498,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Remove Hyperlink" => "하이퍼링크 제거",
         "Resize formula bar" => "수식 입력줄 크기 조정",
         "Enable AutoComplete for cell values" => "셀 값에 자동 완성 사용",
+        "Keep the previous version as a backup copy (.bak) when saving" => "저장할 때 이전 버전을 백업 복사본(.bak)으로 유지",
         "Save .xlsx workbooks automatically after every change" => "변경할 때마다 .xlsx 통합 문서를 자동으로 저장",
         "Workbook calculation" => "통합 문서 계산",
         "Enable iterative calculation" => "반복 계산 사용",

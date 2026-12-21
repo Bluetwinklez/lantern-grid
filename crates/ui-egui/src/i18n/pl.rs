@@ -458,6 +458,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Options|Editing" => "Editing",
         "Show formula bar" => "Pokaż pasek formuły",
         "Enable AutoComplete for cell values" => "Włącz Autouzupełnianie dla wartości komórek",
+        "Keep the previous version as a backup copy (.bak) when saving" => "Przy zapisywaniu zachowaj poprzednią wersję jako kopię zapasową (.bak)",
         "Save .xlsx workbooks automatically after every change" => "Automatycznie zapisuj skoroszyty .xlsx po każdej zmianie",
         "Workbook calculation" => "Obliczenia w skoroszycie",
         "Enable iterative calculation" => "Włącz obliczenia iteracyjne",

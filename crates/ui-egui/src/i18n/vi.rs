@@ -463,6 +463,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Options|Save" => "Lưu",
         "Show formula bar" => "Hiện thanh công thức",
         "Enable AutoComplete for cell values" => "Bật Tự động hoàn tất cho giá trị ô",
+        "Keep the previous version as a backup copy (.bak) when saving" => "Giữ phiên bản trước làm bản sao lưu (.bak) khi lưu",
         "Save .xlsx workbooks automatically after every change" => "Tự động lưu sổ làm việc .xlsx sau mỗi thay đổi",
         "Workbook calculation" => "Tính toán sổ làm việc",
         "Enable iterative calculation" => "Bật tính toán lặp",

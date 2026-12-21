@@ -359,6 +359,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Options|Editing" => "Editing",
         "Show formula bar" => "Εμφάνιση γραμμής τύπων",
         "Enable AutoComplete for cell values" => "Ενεργοποίηση αυτόματης συμπλήρωσης τιμών κελιών",
+        "Keep the previous version as a backup copy (.bak) when saving" => "Διατήρηση της προηγούμενης έκδοσης ως αντιγράφου ασφαλείας (.bak) κατά την αποθήκευση",
         "Save .xlsx workbooks automatically after every change" => "Αυτόματη αποθήκευση βιβλίων .xlsx μετά από κάθε αλλαγή",
         "Workbook calculation" => "Υπολογισμός βιβλίου εργασίας",
         "Enable iterative calculation" => "Ενεργοποίηση επαναληπτικού υπολογισμού",

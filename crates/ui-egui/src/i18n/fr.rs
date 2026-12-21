@@ -490,6 +490,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Options|Save" => "Enregistrer",
         "Show formula bar" => "Afficher la barre de formule",
         "Enable AutoComplete for cell values" => "Activer la saisie semi-automatique des valeurs de cellule",
+        "Keep the previous version as a backup copy (.bak) when saving" => "Conserver la version précédente comme copie de sauvegarde (.bak) lors de l’enregistrement",
         "Save .xlsx workbooks automatically after every change" => "Enregistrer automatiquement les classeurs .xlsx après chaque modification",
         "Workbook calculation" => "Calcul du classeur",
         "Enable iterative calculation" => "Activer le calcul itératif",

@@ -36,6 +36,9 @@ pub(super) fn options(app: &mut SheetApp, ui: &mut Ui) {
     if ui.checkbox(&mut autosave, lang.tr("Save .xlsx workbooks automatically after every change")).changed() {
         app.toggle_autosave();
     }
+    if cfg!(not(target_arch = "wasm32")) {
+        ui.checkbox(&mut app.session.prefs.backup_on_save, lang.tr("Keep the previous version as a backup copy (.bak) when saving"));
+    }
     // Only the stable desktop app checks; Help › Check for Updates… stays either way.
     if cfg!(not(target_arch = "wasm32")) && crate::channel::stable_services_allowed() {
         ui.add_space(18.0);

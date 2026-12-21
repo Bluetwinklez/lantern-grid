@@ -1143,6 +1143,38 @@ fn create_temp_beside(path: &str, opts: &std::fs::OpenOptions) -> std::io::Resul
     }
 }
 
+/// Copies the file a save is about to replace to `<path>.bak`, replacing the backup of the save
+/// before; nothing to do when there is no such file yet. The copy is made beside its final name
+/// and renamed, so a full disk never leaves half a backup in place of a good one, and it keeps
+/// the workbook's permissions.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn back_up_file(path: &str) -> Result<()> {
+    script_sandbox_check(path)?;
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return Ok(());
+    }
+    let backup = format!("{path}.bak");
+    let failed = |e: std::io::Error| EngineError::Other(format!("{backup}: the backup copy can't be written, so the workbook was not saved ({e})"));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let (file, tmp) = create_temp_beside(&backup, &opts).map_err(&failed)?;
+    drop(file);
+    std::fs::copy(path, &tmp).and_then(|_| std::fs::rename(&tmp, &backup)).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        failed(e)
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn back_up_file(path: &str) -> Result<()> {
+    script_sandbox_check(path)
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn write_file_checked(path: &str, bytes: &[u8], check: impl FnOnce() -> Result<()>) -> Result<Option<std::time::SystemTime>> {
     use std::io::Write;

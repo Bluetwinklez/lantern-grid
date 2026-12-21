@@ -464,6 +464,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Options|Save" => "Salvare",
         "Show formula bar" => "Afișare bară de formule",
         "Enable AutoComplete for cell values" => "Activare completare automată pentru valorile din celule",
+        "Keep the previous version as a backup copy (.bak) when saving" => "Păstrează versiunea anterioară ca o copie de rezervă (.bak) la salvare",
         "Save .xlsx workbooks automatically after every change" => "Salvează automat registrele .xlsx după fiecare modificare",
         "Workbook calculation" => "Calculul registrului",
         "Enable iterative calculation" => "Activare calcul iterativ",

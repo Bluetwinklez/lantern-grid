@@ -214,7 +214,7 @@ fn save(s: &mut Session, p: &Json) -> Result<Json> {
         }
     };
     // Saving as PDF prints the active sheet without changing the workbook's save state.
-    let job = SaveJob::for_params(s.doc()?, path, p)?;
+    let job = SaveJob::for_params(s.doc()?, path, p)?.with_backup(s.prefs.backup_on_save);
     if is_pdf(&job.path) {
         job.check_destination()?;
         return super::print::export_pdf(s, &json!({"path": job.path}));
@@ -275,6 +275,8 @@ pub struct SaveJob {
     format_mismatch: bool,
     /// The modification time that must still match at replacement, if tracked.
     expected_mtime: Option<Option<std::time::SystemTime>>,
+    /// Keep the file being replaced as `<path>.bak`.
+    backup: bool,
 }
 
 impl SaveJob {
@@ -301,7 +303,14 @@ impl SaveJob {
             saving_in_place,
             format_mismatch,
             expected_mtime,
+            backup: false,
         })
+    }
+
+    /// Keeps the file this save replaces as `<path>.bak` when `on` ([`crate::Prefs::backup_on_save`]).
+    pub fn with_backup(mut self, on: bool) -> Self {
+        self.backup = on;
+        self
     }
 
     pub fn for_params(d: &DocState, path: String, params: &Json) -> Result<Self> {
@@ -384,6 +393,9 @@ impl SaveJob {
             Some(kind) => crate::io::save_bytes_as(wb, &self.path, kind)?,
             None => crate::io::save_bytes(wb, &self.path)?,
         };
+        if self.backup {
+            crate::io::back_up_file(&self.path)?;
+        }
         let modified = crate::io::write_file_checked(&self.path, &bytes, || self.check_disk())?;
         let distinct = (self.kind == Some(crate::io::FileKind::Xlsx)).then(|| distinct_count_fields(wb));
         let full_fidelity = matches!(self.kind, Some(crate::io::FileKind::Xlsx | crate::io::FileKind::Json));
@@ -772,6 +784,42 @@ mod background_save_tests {
         assert!(OpenJob::path("book.xlsx").is_err());
         assert!(SaveJob::new(s.doc().unwrap(), "book.xlsx".into()).is_err());
         assert!(ExportJob::new(&s, "file.exportCsv", json!({"path": "book.csv"})).is_err());
+    }
+
+    /// The optional backup: off, a save leaves only the workbook; on, the version it replaces stays
+    /// as `<name>.bak`, one generation back.
+    #[test]
+    fn a_save_keeps_the_previous_version_as_bak_when_asked() {
+        use lantern_grid_core::{CellRef, Value};
+        let dir = std::env::temp_dir().join(format!("lantern-grid-save-backup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Book.xlsx");
+        let bak = dir.join("Book.xlsx.bak");
+        let a1 = |file: &std::path::Path| {
+            let (wb, _) = crate::io::open_bytes("Book.xlsx", &std::fs::read(file).unwrap()).unwrap();
+            wb.active().unwrap().value(CellRef::new(0, 0))
+        };
+        let mut s = Session::new();
+        s.new_workbook();
+        assert!(!s.prefs.backup_on_save, "off unless the person turns it on");
+        let save = |s: &mut Session, text: &str| {
+            s.execute("cell.set", json!({"cell": "A1", "input": text})).unwrap();
+            s.execute("file.save", json!({"path": path.to_str().unwrap()})).unwrap();
+        };
+        save(&mut s, "one");
+        save(&mut s, "two");
+        assert!(!bak.exists());
+        s.prefs.backup_on_save = true;
+        save(&mut s, "three");
+        assert_eq!((a1(&path), a1(&bak)), (Value::from("three"), Value::from("two")));
+        save(&mut s, "four");
+        assert_eq!((a1(&path), a1(&bak)), (Value::from("four"), Value::from("three")));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "no temporary file is left");
+        // A first save has nothing to keep.
+        s.execute("file.save", json!({"path": dir.join("New.xlsx").to_str().unwrap()})).unwrap();
+        assert!(!dir.join("New.xlsx.bak").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -460,6 +460,10 @@ pub struct Prefs {
     /// (at most [`recent::MAX`]; see [`recent`]). An application list, as in Excel.
     #[serde(deserialize_with = "recent::lenient")]
     pub recent_functions: Vec<String>,
+    /// A save over an existing file keeps what the file held as `<name>.bak` beside it (File ›
+    /// Options › Save, off by default). AutoSave keeps none: it would replace the backup after
+    /// every change.
+    pub backup_on_save: bool,
 }
 
 /// The selection statistics shown on the status bar, set with `view.statusBar`. Excel turns on
@@ -495,6 +499,7 @@ impl Default for Prefs {
             formula_bar: true,
             status_bar: StatusBarStats::default(),
             recent_functions: recent::defaults(),
+            backup_on_save: false,
         }
     }
 }
