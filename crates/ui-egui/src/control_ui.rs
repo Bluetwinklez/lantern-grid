@@ -115,8 +115,8 @@ pub fn edit(app: &mut SheetApp, id: u32) {
 
 /// The question in an `approve: …` error, if it is one.
 fn approve_text(e: &str) -> Option<String> {
-    let rest = e.split_once("approve: ")?.1;
-    Some(rest.split_once(" (run again with").map_or(rest, |(q, _)| q).to_string())
+    let rest = e.strip_prefix("approve: ")?;
+    Some(rest.strip_suffix(" (run again with `approve: true`)").unwrap_or(rest).to_string())
 }
 
 /// The question in a `confirm: …` error, if it is one.
@@ -161,14 +161,13 @@ fn press_binding(app: &SheetApp, params: &Json) -> Option<String> {
 /// to what the question was about (see [`press_binding`]); any other error shows in a message
 /// box.
 pub fn press(app: &mut SheetApp, params: Json) {
-    press_with(app, params, false);
+    press_with(app, params, None);
 }
 
-/// [`press`], for the person's answer to its question when `answered` (an approval it carries
-/// counts: [`SheetApp::run_approved`]).
-fn press_with(app: &mut SheetApp, params: Json, answered: bool) {
+/// [`press`], with the approval question the person answered, if any.
+fn press_with(app: &mut SheetApp, params: Json, approval: Option<&str>) {
     let bound = press_binding(app, &params);
-    let ran = if answered { app.run_approved("control.press", params.clone()) } else { app.run("control.press", params.clone()) };
+    let ran = if approval.is_some() { app.run_approved("control.press", params.clone(), approval) } else { app.run("control.press", params.clone()) };
     let Err(e) = ran else { return };
     let lang = app.ui.language;
     let (text, choices) = if let Some(q) = approve_text(&e) {
@@ -236,12 +235,14 @@ pub fn question_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &m
             app.message = Some((lang.tr("Button").into(), why.into()));
             return;
         }
+        let approval = (extra["approve"].as_bool() == Some(true)).then_some(val(d, "text"));
         if let (Some(p), Some(x)) = (params.as_object_mut(), extra.as_object()) {
+            p.remove("approve");
             for (k, v) in x {
                 p.insert(k.clone(), v.clone());
             }
         }
-        press_with(app, params, true);
+        press_with(app, params, approval);
     }
 }
 

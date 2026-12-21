@@ -248,14 +248,13 @@ pub(super) fn export_pdf_snapshot(wb: &Workbook, title: &str, path: &str, p: &Js
     Ok((write_pdf(pdf.bytes, pdf.pages, p)?, notice))
 }
 
-/// Forces a `.pdf` extension on PDF/print output paths unless they already end in `.pdf`
-/// (case-insensitive).
+/// Adds `.pdf` to PDF/print output paths that do not already end in `.pdf` (case-insensitive).
 pub(crate) fn ensure_pdf_extension(path: &str) -> String {
     let has_pdf = std::path::Path::new(path).extension().and_then(std::ffi::OsStr::to_str).is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
     if has_pdf { path.to_string() } else { format!("{path}.pdf") }
 }
 
-pub(crate) fn pdf_export_path(path: &str, params: &Json) -> String {
+fn pdf_export_path(path: &str, params: &Json) -> String {
     if bool_param(params, "exactPath") == Some(true) { path.to_string() } else { ensure_pdf_extension(path) }
 }
 

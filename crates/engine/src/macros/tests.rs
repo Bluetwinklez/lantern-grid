@@ -750,46 +750,99 @@ fn macro_approval_prompt_shows_resolved_path_and_reasks_when_cell_derived_path_c
     s.new_workbook();
     s.execute("range.setValues", json!({"range": "A1:B2", "values": [["Out", "Other"], [1, 2]]})).unwrap();
 
-    let path_template = dir.join("{{Input.col(\"Out\").cell(1,1)}}").to_string_lossy().into_owned();
+    let path_template = dir.join("{{Input.col(\"Out\").cell(1,1)}}.tmp");
+    let print_path = dir.join("print.tmp");
+    let print_pdf = dir.join("print.tmp.pdf");
     s.execute(
         "macro.save",
         json!({
             "name": "ExportCol",
             "inputs": [{"name": "Input", "header": true, "defaultRef": "A1:B2"}],
-            "permissions": ["file.exportPdf"],
-            "steps": [{"command": "file.exportPdf", "params": {"path": path_template}}]
+            "permissions": ["file.exportPdf", "file.print"],
+            "steps": [
+                {"command": "file.exportPdf", "params": {"path": path_template, "exactPath": true}},
+                {"command": "file.print", "params": {"path": print_path}}
+            ]
         }),
     )
     .unwrap();
 
-    let first_pdf = dir.join("A1.pdf");
-    let first_str = first_pdf.to_string_lossy().to_string();
+    let first_pdf = dir.join("A1.tmp.pdf");
+    let first_str = first_pdf.to_str().unwrap();
 
     // First run asks for approval and the prompt text includes the resolved .pdf path.
-    let err = s.execute("macro.run", json!({"name": "ExportCol"})).unwrap_err();
-    assert!(matches!(err, crate::EngineError::Approve(_)), "{err}");
-    assert!(err.to_string().contains(&first_str), "prompt missing path {first_str}: {err}");
+    let run = json!({"name": "ExportCol"});
+    let yes = json!({"name": "ExportCol", "approve": true});
+    let ask = |s: &mut crate::Session, params| match s.execute("macro.run", params) {
+        Err(crate::EngineError::Approve(question)) => question,
+        result => panic!("expected an approval prompt: {result:?}"),
+    };
+    let first_question = ask(&mut s, run.clone());
+    assert!(first_question.contains(first_str), "{first_question}");
+    assert!(first_question.contains(print_pdf.to_str().unwrap()), "{first_question}");
 
     let checked = s.execute("macro.check", json!({"name": "ExportCol"})).unwrap();
     let needs = checked["needsApproval"].as_array().unwrap();
-    assert!(needs.iter().any(|v| v.as_str().is_some_and(|t| t.contains(&first_str))), "{checked}");
+    assert!(needs.iter().any(|v| v.as_str().is_some_and(|t| t.contains(first_str))), "{checked}");
 
     // Approve via host prompt and run.
-    s.set_host_approval(true);
-    s.execute("macro.run", json!({"name": "ExportCol", "approve": true})).unwrap();
+    s.set_host_approval_for(&first_question);
+    s.execute("macro.run", yes.clone()).unwrap();
     s.set_host_approval(false);
-    assert!(first_pdf.exists(), "approved run should write {first_str}");
+    for output in [&first_pdf, &print_pdf] {
+        assert!(std::fs::read(output).unwrap().starts_with(b"%PDF-"), "{}", output.display());
+    }
+    assert!(!dir.join("A1.tmp").exists() && !print_path.exists());
 
     // Same resolved path does not re-ask.
-    s.execute("macro.run", json!({"name": "ExportCol"})).unwrap();
+    s.execute("macro.run", run.clone()).unwrap();
 
-    // Changing the header cells changes the cell-derived path from A1.pdf to B1.pdf, so it re-asks.
+    // Moving the header changes the target. Even an answer to the old prompt must ask again.
     s.execute("range.setValues", json!({"range": "A1:B1", "values": [["Old", "Out"]]})).unwrap();
-    let second_pdf = dir.join("B1.pdf");
-    let second_str = second_pdf.to_string_lossy().to_string();
-    let err = s.execute("macro.run", json!({"name": "ExportCol"})).unwrap_err();
-    assert!(matches!(err, crate::EngineError::Approve(_)), "{err}");
-    assert!(err.to_string().contains(&second_str), "prompt missing updated path {second_str}: {err}");
+    let second_pdf = dir.join("B1.tmp.pdf");
+    let second_question = ask(&mut s, run);
+    assert!(second_question.contains(second_pdf.to_str().unwrap()), "{second_question}");
+    s.set_host_approval_for(&first_question);
+    assert_eq!(ask(&mut s, yes.clone()), second_question);
+    assert!(!second_pdf.exists());
+    s.set_host_approval_for(&second_question);
+    s.execute("macro.run", yes).unwrap();
+    s.set_host_approval(false);
+    assert!(second_pdf.exists());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_step_cannot_write_to_a_target_changed_by_an_earlier_step() {
+    let dir = std::env::temp_dir().join(format!("lantern_grid_macro_changed_target_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = crate::Session::new();
+    s.new_workbook();
+    s.execute("range.setValues", json!({"range": "A1:B1", "values": [["Out", "Other"]]})).unwrap();
+    s.execute(
+        "macro.save",
+        json!({
+            "name": "MoveThenExport",
+            "inputs": [{"name": "Input", "header": true, "defaultRef": "A1:B1"}],
+            "permissions": ["file.exportCsv"],
+            "output": {"onConflict": "overwrite"},
+            "steps": [
+                {"command": "range.setValues", "params": {"range": "A1:B1", "values": [["Other", "Out"]]}},
+                {"command": "file.exportCsv", "params": {"path": dir.join("{{Input.col(\"Out\").cell(1,1)}}")}}
+            ]
+        }),
+    )
+    .unwrap();
+    let Err(crate::EngineError::Approve(question)) = s.execute("macro.run", json!({"name": "MoveThenExport"})) else {
+        panic!("expected an approval prompt");
+    };
+    assert!(question.contains(dir.join("A1.csv").to_str().unwrap()), "{question}");
+    s.set_host_approval_for(&question);
+    let err = s.execute("macro.run", json!({"name": "MoveThenExport", "approve": true})).unwrap_err().to_string();
+    s.set_host_approval(false);
+    assert!(err.contains("file target changed") && err.contains(dir.join("B1.csv").to_str().unwrap()), "{err}");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1117,7 +1117,11 @@ fn a_token_in_a_path_needs_the_permission_and_approval() {
     std::fs::create_dir_all(&dir).unwrap();
     let files = |dir: &std::path::Path| std::fs::read_dir(dir).unwrap().count();
     let in_dir = format!("{}/{{{{Input}}}}", dir.to_string_lossy());
-    for path in [json!({"$ref": "Input"}), json!(in_dir), json!(" ")] {
+    for (path, target) in [
+        (json!({"$ref": "Input"}), "A1.csv".into()),
+        (json!(in_dir), format!("{}/A1.csv", dir.display())),
+        (json!(" "), " .csv".into()),
+    ] {
         let step = json!({"command": "file.exportCsv", "params": {"path": path}});
         put(&mut s, json!({"name": "Export", "inputs": [{"name": "Input"}], "steps": [step]}));
         // Without the permission nothing runs, not even the check's dry run.
@@ -1132,7 +1136,7 @@ fn a_token_in_a_path_needs_the_permission_and_approval() {
         let Err(EngineError::Approve(q)) = &r else { panic!("{path}: {r:?}") };
         assert!(q.contains("file.exportCsv, which writes a file"), "{q}");
         let c = s.execute("macro.check", json!({"name": "Export"})).unwrap();
-        assert_eq!(c["needsApproval"], json!(["runs file.exportCsv, which writes a file"]), "{path}");
+        assert_eq!(c["needsApproval"], json!([format!("runs file.exportCsv, which writes a file (\"{target}\", step 1)")]), "{path}");
         assert!(c.get("footprint").is_none());
         assert_eq!(files(&dir), 0, "{path}");
         assert!(!std::path::Path::new("A1.csv").exists() && !std::path::Path::new(" .csv").exists());
@@ -1208,10 +1212,11 @@ fn the_policy_keeps_macros_away_from_files_and_the_app() {
     put(&mut s, json!({"name": "Import", "steps": [step], "permissions": ["data.fromTextCsv"]}));
     let r = s.execute("macro.run", json!({"name": "Import"}));
     let Err(EngineError::Approve(q)) = &r else { panic!("{r:?}") };
-    assert_eq!(q, "Run macro 'Import'? It runs data.fromTextCsv, which reads a file.");
+    let ask = format!("runs data.fromTextCsv, which reads a file (\"{}\", step 1)", csv.display());
+    assert_eq!(q, &format!("Run macro 'Import'? It {ask}."));
     assert_eq!(s.doc().unwrap().wb.sheets.len(), 1);
     let c = s.execute("macro.check", json!({"name": "Import"})).unwrap();
-    assert_eq!(c["needsApproval"], json!(["runs data.fromTextCsv, which reads a file"]));
+    assert_eq!(c["needsApproval"], json!([ask]));
     assert!(c.get("footprint").is_none(), "nothing unapproved runs, even dry");
     s.execute("macro.run", json!({"name": "Import", "approve": true})).unwrap();
     assert_eq!(s.doc().unwrap().wb.sheets.len(), 2);

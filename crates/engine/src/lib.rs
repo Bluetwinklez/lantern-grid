@@ -576,6 +576,8 @@ pub struct Session {
     /// Set by the host while it runs the person's answer to an approval prompt
     /// ([`Session::set_host_approval`]).
     host_approval: bool,
+    /// The question the person answered, when the host supplies it.
+    host_approval_question: Option<String>,
     /// Open undo groups, innermost last.
     groups: Vec<OpenGroup>,
     next_group: u64,
@@ -1140,6 +1142,14 @@ impl Session {
     /// Commands run by other commands never approve, whatever this says.
     pub fn set_host_approval(&mut self, on: bool) {
         self.host_approval = on;
+        self.host_approval_question = None;
+    }
+
+    /// Marks an approval as the answer to the question the host displayed. A macro whose
+    /// approval question has changed asks again. Clear it with `set_host_approval(false)`.
+    pub fn set_host_approval_for(&mut self, question: &str) {
+        self.host_approval = true;
+        self.host_approval_question = Some(question.to_string());
     }
 
     /// Whether a command run now may approve active content: a call made on its own (not a step

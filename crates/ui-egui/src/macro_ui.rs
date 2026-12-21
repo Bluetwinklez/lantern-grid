@@ -113,13 +113,12 @@ pub fn run_macro(app: &mut SheetApp, name: &str) {
 /// Runs a macro command. Errors are shown; a question (approve it, overwrite or move the data in
 /// the way) becomes a prompt whose buttons run it again. `Some` with the result when it ran.
 pub fn call(app: &mut SheetApp, title: &str, id: &str, params: Json) -> Option<Json> {
-    call_with(app, title, id, params, false)
+    call_with(app, title, id, params, None)
 }
 
-/// [`call`], for the person's answer to a question when `answered` (an approval it carries
-/// counts: [`SheetApp::run_approved`]).
-fn call_with(app: &mut SheetApp, title: &str, id: &str, params: Json, answered: bool) -> Option<Json> {
-    let r = if answered { app.run_approved(id, params.clone()) } else { app.run(id, params.clone()) };
+/// [`call`], with the approval question the person answered, if any.
+fn call_with(app: &mut SheetApp, title: &str, id: &str, params: Json, approval: Option<&str>) -> Option<Json> {
+    let r = if approval.is_some() { app.run_approved(id, params.clone(), approval) } else { app.run(id, params.clone()) };
     match r {
         Ok(v) => {
             note_result(app, id, &params, &v);
@@ -136,7 +135,10 @@ fn call_with(app: &mut SheetApp, title: &str, id: &str, params: Json, answered: 
 
 /// The question in an engine error that asks something: `approve: …` or `confirm: …`.
 fn question_text(e: &str, prefix: &str) -> Option<String> {
-    let rest = e.split_once(prefix)?.1;
+    let rest = e.strip_prefix(prefix)?;
+    if prefix == "approve: " {
+        return Some(rest.strip_suffix(" (run again with `approve: true`)").unwrap_or(rest).to_string());
+    }
     Some(rest.split_once(" (run again with").map(|(q, _)| q).unwrap_or(rest).to_string())
 }
 
@@ -258,11 +260,13 @@ pub fn question_box(app: &mut SheetApp, ctx: &egui::Context) {
         Some(Some(extra)) => {
             app.macros.question = None;
             let mut params = q.params.clone();
+            let approval = (extra["approve"].as_bool() == Some(true)).then_some(q.text.as_str());
             if let (Some(m), Some(extra)) = (params.as_object_mut(), extra.as_object()) {
+                m.remove("approve");
                 m.extend(extra.iter().map(|(k, v)| (k.clone(), v.clone())));
             }
             // A second question (approve, then make room) asks again.
-            call_with(app, &q.title, &q.command, params, true);
+            call_with(app, &q.title, &q.command, params, approval);
         }
         Some(None) => app.macros.question = None,
         None => {}
@@ -423,7 +427,7 @@ pub fn macros_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
         ui.horizontal(|ui| {
             ui.weak(lang.tr("Scripts in this workbook came from a file and are disabled."));
             if ui.button(lang.tr("Trust Scripts")).on_hover_text(lang.tr("Let this workbook's scripts run for the rest of this session")).clicked() {
-                let _ = app.run_approved("automate.trustScripts", json!({"trusted": true}));
+                let _ = app.run_approved("automate.trustScripts", json!({"trusted": true}), None);
                 d.result = app.session.run("view.macros", json!({})).ok();
             }
         });
@@ -754,5 +758,8 @@ mod tests {
         assert_eq!(question_text(e, "approve: ").as_deref(), Some("Run macro 'M'? It came with a workbook you opened."));
         assert_eq!(question_text("confirm: Replace it? (run again with `overwrite: true`)", "approve: "), None);
         assert_eq!(question_text("confirm: Replace it?", "confirm: ").as_deref(), Some("Replace it?"));
+        let text = "Run macro 'M'? It writes \"report (run again with notes).pdf\".";
+        let e = lantern_grid_engine::EngineError::Approve(text.into()).to_string();
+        assert_eq!(question_text(&e, "approve: ").as_deref(), Some(text));
     }
 }

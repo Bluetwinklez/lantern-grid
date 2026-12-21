@@ -4,7 +4,7 @@
 //! 1. **Gate**: every step's command goes through [`macro_policy`]. Denied commands stop the macro
 //!    before anything runs; commands that touch files must be listed in the macro's permissions;
 //!    a macro from a file someone else made, or one that touches files, runs only once the person
-//!    approves it (once per macro content, for the session).
+//!    approves its content and resolved file paths for the session.
 //! 2. **Inputs**: each declared input is bound to a range (given, its default, or the selection)
 //!    and checked against its shape and column types, with messages that name the cells.
 //! 3. **Footprint**: unless the macro may overwrite, it first runs on the real workbook in dry-run
@@ -28,7 +28,7 @@ use lantern_grid_model::{Cell, CompareOp, InputKind, MAX_MACRO_REF, Macro, OnCon
 use serde::Serialize;
 use serde_json::{Value as Json, json};
 
-use super::policy::{Policy, macro_policy, previewable, writes_file};
+use super::policy::{Policy, file_target, macro_policy, previewable, writes_file};
 use super::resolve::{self, Env, Place, ResolveError};
 use crate::{EngineError, Result, Selection, Session, Trust, UiRequest};
 
@@ -135,27 +135,30 @@ pub fn gate_with_env(m: &Macro, trust: Trust, env: Option<&Env<'_>>) -> Result<V
         if err.is_some() {
             return;
         }
-        let resolved;
-        let effective = match env {
-            Some(e) => match resolve::resolve_params(params, e) {
-                Ok(r) => {
-                    resolved = r;
-                    &resolved
-                }
-                Err(_) => params,
-            },
-            None => params,
-        };
-        match macro_policy(id, effective, trust) {
+        match macro_policy(id, params, trust) {
             Policy::Allow => {}
             Policy::Ask(why) => {
                 asks.insert(why);
             }
             Policy::NeedsPermission(what) => {
-                if m.permissions.iter().any(|p| p == id) {
-                    asks.insert(format!("runs {id}, which {what}"));
-                } else {
+                if !m.permissions.iter().any(|p| p == id) {
                     err = Some(format!("Step {path} ({id}) {what}. Add {id} to the macro's permissions to allow it."));
+                    return;
+                }
+                if let Some(env) = env {
+                    // Other parameters may refer to a Repeat item even when the file name is fixed.
+                    let mut file_params = json!({"path": params.get("path")});
+                    if matches!(id, "file.exportCsv" | "file.exportHtml") {
+                        file_params["exactPath"] = params["exactPath"].clone();
+                    }
+                    match resolve::resolve_params(&file_params, env) {
+                        Ok(resolved) => {
+                            asks.insert(file_ask(path, id, &what, &resolved));
+                        }
+                        Err(e) => err = Some(StepError::resolve(path, Some(id), e).describe()),
+                    }
+                } else {
+                    asks.insert(format!("runs {id}, which {what}"));
                 }
             }
             Policy::Deny(why) => err = Some(format!("Step {path} ({id}) can't run in a macro: {why}.")),
@@ -165,6 +168,17 @@ pub fn gate_with_env(m: &Macro, trust: Trust, env: Option<&Env<'_>>) -> Result<V
         Some(e) => Err(EngineError::Other(format!("Macro '{}' can't run. {e}", m.name))),
         None => Ok(asks.into_iter().collect()),
     }
+}
+
+fn file_ask(step: &str, id: &str, action: &str, params: &Json) -> String {
+    let target = match file_target(id, params) {
+        // Keep ordinary Windows separators readable. Escape control characters and quotes
+        // so names cannot introduce new lines or masquerade as other entries in the prompt.
+        Some(path) if path.chars().all(|c| c == '\\' || (c != '"' && c.escape_debug().eq(std::iter::once(c)))) => format!("\"{path}\""),
+        Some(path) => format!("[{path:?}]"),
+        None => params["path"].to_string(),
+    };
+    format!("runs {id}, which {action} ({target}, step {step})")
 }
 
 fn has_file_step(m: &Macro) -> bool {
@@ -203,7 +217,8 @@ fn child_path(prefix: &str, i: usize) -> String {
 /// The session approval key for `m` with its resolved `asks`: includes both the macro content
 /// and the resolved approval prompts, so a changed cell-derived path re-asks.
 pub fn approval_key(m: &Macro, asks: &[String]) -> String {
-    json!({"m": super::fingerprint(m), "asks": asks}).to_string()
+    let fingerprint = super::fingerprint(m);
+    if has_file_step(m) { json!({"m": fingerprint, "asks": asks}).to_string() } else { fingerprint }
 }
 
 /// Approves the macro for this session when `approve` is set, or asks (an
@@ -211,6 +226,13 @@ pub fn approval_key(m: &Macro, asks: &[String]) -> String {
 pub fn approve(s: &mut Session, m: &Macro, doc: u64, asks: &[String], approve: bool) -> Result<()> {
     if asks.is_empty() {
         return Ok(());
+    }
+    let question = || format!("Run macro '{}'? It {}.", m.name, join_and(asks));
+    if approve
+        && let Some(shown) = &s.host_approval_question
+        && *shown != question()
+    {
+        return Err(EngineError::Approve(question()));
     }
     let key = (doc, approval_key(m, asks));
     if s.macro_approvals.contains(&key) {
@@ -221,7 +243,7 @@ pub fn approve(s: &mut Session, m: &Macro, doc: u64, asks: &[String], approve: b
         s.macro_approvals.insert(key);
         return Ok(());
     }
-    Err(EngineError::Approve(format!("Run macro '{}'? It {}.", m.name, join_and(asks))))
+    Err(EngineError::Approve(question()))
 }
 
 /// Refuses an approval the session's [`super::policy::ApprovalPolicy`] doesn't take: one given by
@@ -501,6 +523,7 @@ pub struct Machine {
     pub inputs: Vec<Bound>,
     pub output: Option<Place>,
     permissions: Vec<String>,
+    approved_file_asks: BTreeSet<String>,
     trust: Trust,
     frames: Vec<Frame>,
     /// Steps executed so far (each pass through a Repeat counts).
@@ -617,6 +640,7 @@ impl Machine {
             inputs: p.inputs.clone(),
             output: p.output,
             permissions: p.mac.permissions.clone(),
+            approved_file_asks: BTreeSet::new(),
             trust: p.trust,
             frames: vec![Frame { steps: Arc::new(p.mac.steps.clone()), next: 0, prefix: String::new(), repeat: None }],
             executed: 0,
@@ -848,7 +872,7 @@ impl Machine {
     fn command(&mut self, s: &mut Session, path: &str, id: &str, params: &Json) -> std::result::Result<(), StepError> {
         let fail = |msg: String| StepError::new(path, Some(id), msg);
         // The policy sees the parameters the command will get, after tokens became A1 text.
-        let resolved = {
+        let mut resolved = {
             let wb = &s.doc().map_err(|e| fail(e.to_string()))?.wb;
             resolve::resolve_params(params, &self.env(wb)).map_err(|e| StepError::resolve(path, Some(id), e))?
         };
@@ -867,6 +891,10 @@ impl Machine {
                     self.frames.clear();
                     return Ok(());
                 }
+                let ask = file_ask(path, id, &what, &resolved);
+                if !self.approved_file_asks.contains(&ask) {
+                    return Err(fail(format!("The file target changed during the macro. It {ask}.")));
+                }
             }
             (_, Policy::Allow | Policy::Ask(_)) => {}
         }
@@ -874,6 +902,11 @@ impl Machine {
             self.partial = Some((path.to_string(), format!("{id} can't be previewed")));
             self.frames.clear();
             return Ok(());
+        }
+        // The exact-name override is for an export whose filename the user picked directly.
+        // A workbook macro always writes PDF output with the extension shown in its prompt.
+        if id == "file.exportPdf" && let Some(params) = resolved.as_object_mut() {
+            params.remove("exactPath");
         }
         self.param_bytes = self.param_bytes.saturating_add(json_bytes(&resolved));
         if self.param_bytes > MAX_PARAM_BYTES {
@@ -1446,6 +1479,7 @@ pub struct Begun {
     pub rule: OnConflict,
     pub time_limit_ms: f64,
     pub inputs: Json,
+    asks: Vec<String>,
 }
 
 /// The checks before a run, on the active workbook: the macro exists, the policy allows it, the
@@ -1479,7 +1513,7 @@ pub fn begin(s: &mut Session, name: &str, p: &Json) -> Result<Begun> {
     let rule = conflict_rule(p, &m_out)?;
     let time_limit_ms = time_limit(p);
     let inputs = prepared.inputs_json(&s.doc()?.wb);
-    Ok(Begun { mac: m_out, prepared, rule, time_limit_ms, inputs })
+    Ok(Begun { mac: m_out, prepared, rule, time_limit_ms, inputs, asks })
 }
 
 /// The footprint check and the output rule, inside the run's undo group: an error when the macro
@@ -1493,6 +1527,7 @@ pub fn begin(s: &mut Session, name: &str, p: &Json) -> Result<Begun> {
 pub fn make_way(s: &mut Session, b: &Begun) -> Result<(Machine, bool)> {
     let (m, rule) = (&b.mac, b.rule);
     let mut machine = Machine::new(&b.prepared, false);
+    machine.approved_file_asks.extend(b.asks.iter().cloned());
     machine.time_limit_ms = b.time_limit_ms;
     if rule == OnConflict::Overwrite {
         return Ok((machine, false));

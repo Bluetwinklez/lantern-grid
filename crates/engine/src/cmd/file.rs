@@ -552,9 +552,13 @@ fn export(s: &mut Session, p: &Json, ext: &str) -> Result<Json> {
     write_export(&wb, &path, ext, p)
 }
 
-fn write_export(wb: &lantern_grid_model::Workbook, path: &str, ext: &str, p: &Json) -> Result<Json> {
+pub(crate) fn export_path(path: &str, ext: &str, p: &Json) -> String {
     let has_suffix = path.rsplit_once('.').is_some_and(|(_, suffix)| suffix.eq_ignore_ascii_case(ext));
-    let target = if has_suffix || bool_param(p, "exactPath") == Some(true) { path.to_string() } else { format!("{path}.{ext}") };
+    if has_suffix || bool_param(p, "exactPath") == Some(true) { path.to_string() } else { format!("{path}.{ext}") }
+}
+
+fn write_export(wb: &lantern_grid_model::Workbook, path: &str, ext: &str, p: &Json) -> Result<Json> {
+    let target = export_path(path, ext, p);
     let bytes = if ext == "csv" && bool_param(p, "values").unwrap_or(false) {
         crate::io::csv_values_bytes(wb)?
     } else {
