@@ -3,7 +3,7 @@
 mod common;
 
 use egui::accesskit::Role;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use lantern_grid_engine::Session;
 use lantern_grid_ui_egui::icons::Icon;
 use lantern_grid_ui_egui::widgets::{glyph_button, icon_button, toggle_button};
@@ -18,7 +18,7 @@ fn every_button_in_the_main_window_has_a_non_empty_name() {
     assert!(!buttons.is_empty(), "expected buttons in the main window");
     for button in &buttons {
         let name = button.accesskit_node().name().unwrap_or_default();
-        assert!(!name.trim().is_empty(), "button has an empty accessible name: {:?}", button.accesskit_node().raw_id());
+        assert!(!name.trim().is_empty(), "button has an empty accessible name: {:?}", button.accesskit_node().role());
     }
 
     for expected in ["Bold", "Italic", "Zoom In", "Zoom Out", "Page Break Preview", "Page Layout", "Normal"] {
