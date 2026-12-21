@@ -11,24 +11,113 @@ pub struct LanternFont {
     pub style: &'static str,
     /// ISO 15924 scripts the family is intended for, from the lantern-fonts manifest.
     pub scripts: &'static [&'static str],
-    pub bytes: &'static [u8],
+    source: FontSource,
+}
+
+#[allow(dead_code)] // Either source can be absent in a particular build's generated table.
+#[derive(Clone, Copy, Debug)]
+enum FontSource {
+    Embedded(&'static [u8]),
+    #[cfg(not(target_arch = "wasm32"))]
+    Local { file: &'static str, build_path: &'static str },
+}
+
+/// Script requests accumulate for the lifetime of a Context. A later workbook-font bind
+/// must retain the fallbacks already requested by another document or viewport.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FallbackDemand(std::collections::BTreeSet<&'static str>);
+
+impl FallbackDemand {
+    fn wants(&self, scripts: &[&str]) -> bool {
+        scripts.iter().any(|script| self.0.contains(*script))
+    }
+
+    pub(crate) fn current(ctx: &egui::Context) -> Self {
+        ctx.data(|d| d.get_temp(Self::id())).unwrap_or_default()
+    }
+
+    fn id() -> egui::Id {
+        egui::Id::unique("grid-font-fallback-demand")
+    }
+}
+
+/// Record scripts from text entering layout without doing font I/O on the paint thread.
+/// Han variants overlap in Unicode, so any Han ideograph also requests the native Chinese face.
+pub(crate) fn request_text_fallbacks(ctx: &egui::Context, text: &str) {
+    if text.is_ascii() {
+        return;
+    }
+    let changed = ctx.data_mut(|d| {
+        let demand = d.get_temp_mut_or_default::<FallbackDemand>(FallbackDemand::id());
+        let before = demand.0.len();
+        demand.0.extend(text.chars().flat_map(fallback_scripts).copied());
+        demand.0.len() != before
+    });
+    if changed {
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+    }
+}
+
+fn fallback_scripts(c: char) -> &'static [&'static str] {
+    match c as u32 {
+        0x0370..=0x03ff | 0x1f00..=0x1fff => &["Grek"],
+        0x0400..=0x052f | 0x2de0..=0x2dff | 0xa640..=0xa69f => &["Cyrl"],
+        0x0530..=0x058f => &["Armn"],
+        0x0590..=0x05ff | 0xfb1d..=0xfb4f => &["Hebr"],
+        0x0600..=0x08ff | 0xfb50..=0xfdff | 0xfe70..=0xfeff => &["Arab"],
+        0x0900..=0x097f => &["Deva"],
+        0x0980..=0x09ff => &["Beng"],
+        0x0a00..=0x0a7f => &["Guru"],
+        0x0a80..=0x0aff => &["Gujr"],
+        0x0b00..=0x0b7f => &["Orya"],
+        0x0b80..=0x0bff => &["Taml"],
+        0x0c00..=0x0c7f => &["Telu"],
+        0x0c80..=0x0cff => &["Knda"],
+        0x0d00..=0x0d7f => &["Mlym"],
+        0x0d80..=0x0dff => &["Sinh"],
+        0x0e00..=0x0e7f => &["Thai"],
+        0x0e80..=0x0eff => &["Laoo"],
+        0x0f00..=0x0fff => &["Tibt"],
+        0x1000..=0x109f | 0xaa60..=0xaa7f | 0xa9e0..=0xa9ff => &["Mymr"],
+        0x10a0..=0x10ff | 0x1c90..=0x1cbf | 0x2d00..=0x2d2f => &["Geor"],
+        0x1200..=0x137f | 0x1380..=0x139f | 0x2d80..=0x2ddf | 0xab00..=0xab2f => &["Ethi"],
+        0x1780..=0x17ff | 0x19e0..=0x19ff => &["Khmr"],
+        0x3040..=0x30ff | 0x31f0..=0x31ff | 0xff66..=0xff9f => &["Jpan", "Hira", "Kana", "Hrkt"],
+        0x3100..=0x312f | 0x31a0..=0x31bf => &["Hant", "Bopo"],
+        0x1100..=0x11ff | 0x3130..=0x318f | 0xa960..=0xa97f | 0xac00..=0xd7ff | 0xffa0..=0xffdc => &["Hang", "Kore"],
+        0x3000..=0x303f | 0x3400..=0x9fff | 0xf900..=0xfaff | 0x20000..=0x323af => &["Hani", "Hans", "Hant", "Jpan"],
+        _ => &[],
+    }
 }
 
 impl LanternFont {
     /// CJK fallback faces share the primary baseline; symbols keep their centered metrics.
-    fn font_data(&self) -> FontData {
-        let mut data = FontData::from_static(self.bytes);
+    fn font_data(&self) -> Option<FontData> {
+        let mut data = match self.source {
+            FontSource::Embedded(bytes) => FontData::from_static(bytes),
+            #[cfg(not(target_arch = "wasm32"))]
+            FontSource::Local { file, build_path } => {
+                use std::path::Path;
+                let configured = std::env::var_os("LANTERN_FONTS_DIR")
+                    .and_then(|dir| Path::new(&dir).canonicalize().ok())
+                    .and_then(|root| root.join(file).canonicalize().ok().filter(|path| path.starts_with(&root)));
+                let blob = configured.as_deref().and_then(|path| crate::fonts::font_file(path, 0))
+                    .or_else(|| crate::fonts::font_file(Path::new(build_path), 0))?;
+                FontData::from_blob(blob, 0)
+            }
+        };
         data.tweak.set_baseline_fallback(
             self.scripts
                 .iter()
                 .any(|script| matches!(*script, "Hani" | "Hans" | "Hant" | "Jpan" | "Hira" | "Kana" | "Hrkt" | "Hang" | "Kore" | "Bopo")),
         );
-        data
+        Some(data)
     }
 }
 
 mod lantern_fonts {
-    use super::LanternFont;
+    #[allow(unused_imports)]
+    use super::{FontSource, LanternFont};
     include!(concat!(env!("OUT_DIR"), "/lantern_fonts.rs"));
 }
 
@@ -116,6 +205,7 @@ fn fallback_cell_role(name: &str, bold: bool, italic: bool) -> &'static str {
 /// advances are summed without kerning, which is cheap and never narrower. This takes the
 /// Context lock (`fonts_mut`): never call it, or run a command, while an egui lock is held.
 pub fn cell_text_width(ctx: &egui::Context, text: &str, font: &lantern_grid_engine::model::Font, exact: bool) -> f32 {
+    request_text_fallbacks(ctx, text);
     ctx.fonts_mut(|f| {
         let family = active_cell_family(f.definitions(), &font.name, font.bold, font.italic)?;
         let id = FontId::new(font.size * 96.0 / 72.0, family);
@@ -187,24 +277,28 @@ pub(super) fn lantern_font_faces() -> Vec<(String, &'static LanternFont)> {
 }
 
 /// Adds the optional lantern-fonts faces to `fonts` and returns their keys.
-fn add_lantern_fonts(fonts: &mut FontDefinitions) -> Vec<String> {
+fn add_lantern_fonts(fonts: &mut FontDefinitions, demand: Option<&FallbackDemand>) -> Vec<String> {
     let mut keys = Vec::new();
     for (key, font) in lantern_font_faces() {
-        fonts.font_data.insert(key.clone(), Arc::new(font.font_data()));
-        keys.push(key);
+        let wanted = crate::lantern_fonts_policy::default_face(font.family, font.style)
+            || demand.is_none_or(|demand| demand.wants(font.scripts));
+        if wanted && let Some(data) = font.font_data() {
+            fonts.font_data.insert(key.clone(), Arc::new(data));
+            keys.push(key);
+        }
     }
     keys
 }
 
-/// Whether the optional lantern-fonts input was embedded in this build.
+/// Whether this build was configured with any permitted lantern-fonts faces.
 pub fn lantern_fonts_loaded() -> bool {
     !lantern_fonts::LANTERN_FONTS.is_empty()
 }
 
-/// Whether the native-only Simplified Chinese lantern face (LXGW WenKai Lite) was embedded. A web
-/// build or an older lantern-fonts checkout without `fonts/simplified-chinese-manifest.txt` has none.
+/// Whether the native-only Simplified Chinese lantern face is available. Native release builds
+/// embed it, while ordinary native builds may load it from the checkout.
 pub fn chinese_font_loaded() -> bool {
-    lantern_font_faces().iter().any(|(_, f)| f.family == "LXGW WenKai Lite" && f.style == "Regular")
+    lantern_font_faces().iter().any(|(_, f)| f.family == "LXGW WenKai Lite" && f.style == "Regular" && f.font_data().is_some())
 }
 
 /// Whether this build was made with `LANTERN_FONTS_REQUIRED=1`. Acceptance tests must fail rather
@@ -233,18 +327,21 @@ pub fn available_text(ui: &egui::Ui, text: &str) -> String {
     text.chars().map(|c| if ui.ctx().fonts_mut(|f| f.has_glyph(&font, c)) { c } else { symbol_fallback(c).unwrap_or(c) }).collect()
 }
 
-/// The family, style and scripts of every embedded lantern-fonts face (empty without the input).
+/// The family, style and scripts of every configured lantern-fonts face (empty without the input).
 pub fn lantern_font_scripts() -> impl Iterator<Item = (&'static str, &'static str, &'static [&'static str])> {
     lantern_font_faces().into_iter().map(|(_, f)| (f.family, f.style, f.scripts))
 }
 
-/// Whether one embedded lantern-fonts face maps every non-whitespace character in `text`. Tests use
+/// Whether one available lantern-fonts face maps every non-whitespace character in `text`. Tests use
 /// this to tell "the pinned fixture covers this script" from "this host has no face for it",
 /// without trusting a manifest script tag alone.
 pub fn lantern_fonts_cover(text: &str) -> bool {
     lantern_font_faces().iter().any(|(_, f)| {
         use skrifa::MetadataProvider;
-        let Ok(font) = skrifa::FontRef::from_index(f.bytes, 0) else {
+        let Some(data) = f.font_data() else {
+            return false;
+        };
+        let Ok(font) = skrifa::FontRef::from_index(data.bytes(), data.index) else {
             return false;
         };
         let map = font.charmap();
@@ -445,13 +542,13 @@ impl HanOrder {
     }
 }
 
-/// Builds the font set with the Han fallback faces ordered for the interface language.
+/// Prepares all available faces with the Han fallback order for the interface language.
 pub fn font_definitions_for_language(language: crate::i18n::Language) -> FontDefinitions {
     font_definitions_with(language, &[])
 }
 
-/// The bundled faces plus the pinned lantern-fonts faces, with no system-font probing or installed
-/// workbook-font binding.
+/// The bundled faces plus all available faces from the pinned lantern-fonts checkout, with no
+/// system-font probing or installed workbook-font binding.
 ///
 /// Integration tests use this through their shared harness, so a minimal CI image and a developer
 /// machine see the same font set. Lantern-fonts remains a pinned build input rather than a repository
@@ -463,18 +560,26 @@ pub fn pinned_font_definitions() -> FontDefinitions {
 /// [`font_definitions_for_language`] that also binds the workbook fonts in `used` that are
 /// installed, so cells set in them render with them once these definitions are active.
 pub fn font_definitions_with(language: crate::i18n::Language, used: &[String]) -> FontDefinitions {
+    workbook_font_definitions(language, used, None)
+}
+
+pub(crate) fn workbook_font_definitions(
+    language: crate::i18n::Language,
+    used: &[String],
+    demand: Option<&FallbackDemand>,
+) -> FontDefinitions {
     let installed = crate::fonts::installed_among(used).into_iter().map(|family| {
         let faces = crate::fonts::faces_of(&family);
         (family, faces)
     });
-    font_definitions_impl(language, installed.collect(), true)
+    build_font_definitions(HanOrder::of(language), installed.collect(), true, true, demand)
 }
 
 /// The first frame needs the basic Latin roles. Script, maths and installed workbook faces are
 /// added after that frame. Even deferred roles have a bundled chain so widgets can draw at once.
 pub(crate) fn startup_font_definitions() -> FontDefinitions {
     static STARTUP: std::sync::OnceLock<FontDefinitions> = std::sync::OnceLock::new();
-    STARTUP.get_or_init(|| build_font_definitions(HanOrder::Chinese, Vec::new(), true, false)).clone()
+    STARTUP.get_or_init(|| build_font_definitions(HanOrder::Chinese, Vec::new(), true, false, None)).clone()
 }
 
 /// Builds the role font chains, script fallbacks, installed workbook fonts and optional lantern-font faces, then drops unparseable data.
@@ -483,7 +588,7 @@ pub(super) fn font_definitions_impl(
     installed: Vec<(String, Vec<crate::fonts::Face>)>,
     system: bool,
 ) -> FontDefinitions {
-    build_font_definitions(HanOrder::of(language), installed, system, true)
+    build_font_definitions(HanOrder::of(language), installed, system, true, None)
 }
 
 fn build_font_definitions(
@@ -491,6 +596,7 @@ fn build_font_definitions(
     installed: Vec<(String, Vec<crate::fonts::Face>)>,
     system: bool,
     with_fallbacks: bool,
+    demand: Option<&FallbackDemand>,
 ) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let base_prop: Vec<String> = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
@@ -534,7 +640,7 @@ fn build_font_definitions(
     // Chinese comes from the native-only OFL LXGW face when embedded; a system Han face still
     // leads, and the barred Noto CJK collection never enters.
     if with_fallbacks {
-        append_lantern_faces(&mut fonts);
+        append_lantern_faces(&mut fonts, demand);
     }
     drop_unparseable_fonts(&mut fonts);
     fonts
@@ -616,8 +722,8 @@ fn bind_cell_fallback(fonts: &mut FontDefinitions, fallback: &[String]) {
 
 /// Appends the permitted lantern-fonts faces to every family, preserving the leading system or
 /// bundled face's glyph shapes.
-fn append_lantern_faces(fonts: &mut FontDefinitions) {
-    let lantern = add_lantern_fonts(fonts);
+fn append_lantern_faces(fonts: &mut FontDefinitions, demand: Option<&FallbackDemand>) {
+    let lantern = add_lantern_fonts(fonts, demand);
     if lantern.is_empty() {
         return;
     }
@@ -640,13 +746,46 @@ mod font_binding_tests {
         use egui::epaint::text::FallbackAlign;
         const CJK: &[&[&str]] = &[&["Hani", "Hans"], &["Hant", "Bopo"], &["Jpan", "Latn"], &["Hira", "Kana"], &["Hrkt", "Latn"], &["Hang", "Kore"]];
         for scripts in CJK {
-            let font = LanternFont { family: "Synthetic", style: "Regular", scripts, bytes: epaint_default_fonts::UBUNTU_LIGHT };
-            assert_eq!(font.font_data().tweak.fallback_align, FallbackAlign::Baseline);
+            let font = LanternFont { family: "Synthetic", style: "Regular", scripts, source: FontSource::Embedded(epaint_default_fonts::UBUNTU_LIGHT) };
+            assert_eq!(font.font_data().map(|data| data.tweak.fallback_align), Some(FallbackAlign::Baseline));
         }
         const OTHER: &[&[&str]] = &[&["Zsym", "Zsye"], &["Latn", "Arab"]];
         for scripts in OTHER {
-            let font = LanternFont { family: "Synthetic", style: "Regular", scripts, bytes: epaint_default_fonts::UBUNTU_LIGHT };
-            assert_eq!(font.font_data().tweak.fallback_align, FallbackAlign::Center, "symbols and non-CJK keep their alignment");
+            let font = LanternFont { family: "Synthetic", style: "Regular", scripts, source: FontSource::Embedded(epaint_default_fonts::UBUNTU_LIGHT) };
+            assert_eq!(font.font_data().map(|data| data.tweak.fallback_align), Some(FallbackAlign::Center), "symbols and non-CJK keep their alignment");
+        }
+    }
+
+    #[test]
+    fn default_lantern_chain_has_only_required_faces_and_han_text_loads_fallbacks() {
+        use crate::lantern_fonts_policy::{REQUIRED_FACES, default_face};
+
+        let ctx = egui::Context::default();
+        request_text_fallbacks(&ctx, "Quarterly report");
+        let initial = FallbackDemand::current(&ctx);
+        assert_eq!(initial, FallbackDemand::default());
+        let required = lantern_font_faces().into_iter().filter(|(_, face)| default_face(face.family, face.style)).count();
+        if lantern_fonts_required() {
+            assert_eq!(required, REQUIRED_FACES.len());
+        }
+        let fonts = build_font_definitions(HanOrder::Chinese, Vec::new(), false, true, Some(&initial));
+        for chain in fonts.families.values() {
+            assert_eq!(chain.iter().filter(|key| key.starts_with("lantern-")).count(), required);
+        }
+
+        request_text_fallbacks(&ctx, "页面布局");
+        let demand = FallbackDemand::current(&ctx);
+        assert!(demand.wants(&["Hani", "Hans"]));
+        assert!(!demand.wants(&["Thai"]));
+        let fonts = build_font_definitions(HanOrder::Chinese, Vec::new(), false, true, Some(&demand));
+        if lantern_fonts_required() && !cfg!(target_arch = "wasm32") {
+            let faces = lantern_font_faces();
+            let chinese = faces.iter().find(|(_, face)| face.family == "LXGW WenKai Lite");
+            assert!(chinese.is_some_and(|(key, face)| {
+                matches!(face.source, FontSource::Embedded(_))
+                    && fonts.font_data.contains_key(key)
+                    && fonts.families.values().all(|chain| chain.contains(key))
+            }), "Han text loads the required native Chinese face into every family");
         }
     }
 

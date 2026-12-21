@@ -508,6 +508,7 @@ pub fn editor_widget(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, font: 
     let reading_order = cell_reading_order(app, ed.sheet, ed.cell);
     let mut layouter = move |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
         let s = buf.as_str();
+        theme::request_text_fallbacks(ui.ctx(), s);
         let mut job = egui::text::LayoutJob {
             direction: crate::text_direction::cell_direction(reading_order, s),
             keep_trailing_whitespace: true,

@@ -122,6 +122,7 @@ pub fn paint_prims(p: &Painter, origin: Pos2, prims: &[Prim], z: f32) {
                 }
             }
             Prim::Text { x, y, text, size, color, bold, align, valign, rotation } => {
+                theme::request_text_fallbacks(p.ctx(), text);
                 let font: FontId = if *bold { theme::ui_bold(size * z) } else { theme::ui_font(size * z) };
                 let galley = p.layout_no_wrap(text.clone(), font, rgba(*color));
                 let sz = galley.size();

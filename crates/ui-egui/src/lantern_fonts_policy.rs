@@ -152,10 +152,14 @@ pub fn check_chinese_required(rows: &[ManifestRow]) -> Result<(), String> {
     }
 }
 
-/// The rows this build should embed, in manifest order. Barred families are always excluded; a
-/// web build additionally keeps only [`WEB_ALLOWED`].
+/// The permitted rows, in manifest order. Native builds can reference optional files on disk;
+/// web builds have no filesystem, so they only use the explicit embedding allowlist.
 pub fn embeddable(rows: &[ManifestRow], wasm: bool) -> Vec<&ManifestRow> {
     rows.iter().filter(|row| !barred(&row.family) && (!wasm || web_allowed(&row.family, &row.style))).collect()
+}
+
+pub fn default_face(family: &str, style: &str) -> bool {
+    REQUIRED_FACES.iter().any(|(f, s, _)| *f == family && *s == style)
 }
 
 #[cfg(test)]

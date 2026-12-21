@@ -370,6 +370,7 @@ fn paint_cell(q: &QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<CfLo
     if text.is_empty() {
         return;
     }
+    theme::request_text_fallbacks(p.ctx(), &text);
     let base_color = col32(st.font.color, wb, t.cell_text);
     let color = t.worksheet_text(ncolor.unwrap_or(base_color), lk.fill);
     let direction = crate::text_direction::cell_direction(st.align.reading_order, &text);

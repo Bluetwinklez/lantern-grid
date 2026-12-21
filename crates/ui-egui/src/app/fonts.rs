@@ -125,6 +125,7 @@ impl SheetApp {
     /// owns file I/O and parsing. The web build only has embedded faces and defers them past paint.
     fn refresh_fonts(&mut self, ctx: &egui::Context) {
         let language = self.ui.language;
+        theme::request_text_fallbacks(ctx, language.name());
         #[cfg(not(target_arch = "wasm32"))]
         let han = theme::HanOrder::of(language);
         #[cfg(not(target_arch = "wasm32"))]
@@ -138,7 +139,9 @@ impl SheetApp {
                 Err(err) => log::warn!("font setup failed: {err}"),
             }
         }
-        let mut refresh = std::mem::take(&mut self.fonts_refresh);
+        let demand = theme::FallbackDemand::current(ctx);
+        let mut refresh = std::mem::take(&mut self.fonts_refresh) || self.fonts_demand != demand;
+        self.fonts_demand = demand.clone();
         if fonts::scan_done() {
             let seen = self.fonts_key();
             if seen != self.fonts_seen {
@@ -154,7 +157,7 @@ impl SheetApp {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let used = self.fonts_bound.clone();
-            match super::background::Background::start("grid-fonts", move || theme::font_definitions_with(language, &used)) {
+            match super::background::Background::start("grid-fonts", move || theme::workbook_font_definitions(language, &used, Some(&demand))) {
                 Ok(job) => {
                     self.fonts_job = Some((han, job));
                     // The next poll registers the worker's repaint callback.
@@ -164,7 +167,7 @@ impl SheetApp {
             }
         }
         #[cfg(target_arch = "wasm32")]
-        self.install_full_fonts(ctx, theme::font_definitions_for_language(language));
+        self.install_full_fonts(ctx, theme::workbook_font_definitions(language, &[], Some(&demand)));
     }
 
     /// Keep handling input with the active definitions until egui activates the new set.

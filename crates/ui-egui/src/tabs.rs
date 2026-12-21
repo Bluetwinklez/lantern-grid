@@ -278,6 +278,7 @@ pub fn sheet_tabs(app: &mut SheetApp, ui: &mut Ui) {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 0.0;
                                 for &(i, ref name, color) in &layout.sheets {
+                                    theme::request_text_fallbacks(ui.ctx(), name);
                                     let active = i == active_sheet;
                                     let renaming = app.grid.renaming_tab == Some(i);
                                     let font = if active { theme::ui_bold(13.0) } else { theme::ui_font(13.0) };

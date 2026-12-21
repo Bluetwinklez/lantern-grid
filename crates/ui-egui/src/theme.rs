@@ -5,10 +5,9 @@
 //! bundled faces and the operating system at runtime: the UI uses the platform UI font, cells use
 //! the best available match for the workbook font (Calibri/Carlito/Aptos/Arial…), and egui's
 //! bundled Ubuntu/Hack/egui-icons and monochrome emoji faces are the last resort. A build with
-//! `LANTERN_FONTS_DIR` also embeds the permitted OFL lantern-fonts faces (barred Adobe/Source/Noto CJK
-//! families never enter it, and a web build keeps only its explicit allowlist). Native builds opt
-//! into lantern-fonts' OFL LXGW Chinese face, so a host without a Han system face still draws Chinese
-//! interface text; no font file is stored in this repo.
+//! `LANTERN_FONTS_DIR` embeds the required OFL faces. Native Grid adds its required Chinese face
+//! to the fallback chains when Han text is seen and can use additional permitted faces from the
+//! local font checkout.
 //!
 //! Chrome colours belong in [`Tokens`], with light, dark and high-contrast palettes. Colours
 //! drawn on the sheet default to a light canvas. The worksheet can opt into a dark palette. The
@@ -33,7 +32,7 @@ use font_fallback::{covers_arabic, fontconfig_arabic, parse_fc_match};
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub(crate) use font_setup::font_parses;
 use font_setup::pick;
-pub(crate) use font_setup::startup_font_definitions;
+pub(crate) use font_setup::{FallbackDemand, request_text_fallbacks, startup_font_definitions, workbook_font_definitions};
 pub use font_setup::{
     CELL, CELL_BOLD, CELL_BOLD_ITALIC, CELL_ITALIC, LanternFont, HanOrder, MATH, MATH_BOLD, MATH_ITALIC, MONO, SERIF, UI, UI_BOLD, available_text,
     cell_family, cell_text_width, chinese_font_loaded, lantern_font_scripts, lantern_fonts_cover, lantern_fonts_loaded, lantern_fonts_required,

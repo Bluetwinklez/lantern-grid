@@ -74,6 +74,7 @@ impl SheetApp {
             fonts_set: false,
             fonts_painted: false,
             fonts_refresh: true,
+            fonts_demand: theme::FallbackDemand::default(),
             #[cfg(not(target_arch = "wasm32"))]
             fonts_job: None,
             prepared_fonts: false,

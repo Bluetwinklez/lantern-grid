@@ -320,6 +320,8 @@ pub struct SheetApp {
     fonts_painted: bool,
     /// The full font set is needed for startup or a new Han order.
     fonts_refresh: bool,
+    /// Scripts already included in the requested fallback set.
+    fonts_demand: theme::FallbackDemand,
     #[cfg(not(target_arch = "wasm32"))]
     fonts_job: Option<(theme::HanOrder, app::background::Background<egui::FontDefinitions>)>,
     /// Test harness set: rebuilds use the deterministic pinned font set instead of the host scan.

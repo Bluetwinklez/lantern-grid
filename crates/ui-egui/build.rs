@@ -36,8 +36,9 @@ fn main() {
 
 /// The optional lantern-fonts build input (<https://github.com/Bluetwinklez/lantern-fonts>, recipe from
 /// its `docs/integration.md`). With `LANTERN_FONTS_DIR=<absolute checkout>` the permitted fonts in
-/// its `fonts/manifest.txt` are embedded as `LANTERN_FONTS` for `theme`'s fallback chains; unset,
-/// the table is empty. Release and acceptance builds also set `LANTERN_FONTS_REQUIRED=1` (exactly
+/// its `fonts/manifest.txt` are available to `theme`'s fallback chains; unset, the table is empty.
+/// The required faces are embedded; other permitted native faces are read from the local checkout
+/// on demand. Release and acceptance builds also set `LANTERN_FONTS_REQUIRED=1` (exactly
 /// `1`; any other value leaves required mode off), which turns a missing checkout, a missing
 /// required face or a malformed row into a build error.
 ///
@@ -106,15 +107,28 @@ fn lantern_fonts(dir: &std::path::Path, wasm: bool, required: bool) -> Result<St
         }
     }
     let mut out = String::new();
+    let mut seen = std::collections::BTreeSet::new();
     for row in lantern_fonts_policy::embeddable(&rows, wasm).into_iter().chain(lantern_fonts_policy::embeddable(&chinese, wasm)) {
+        if !seen.insert((&row.family, &row.style)) {
+            return Err(format!("duplicate font face: {} {}", row.family, row.style));
+        }
         let path = inside(root.join(&row.file)).map_err(|e| format!("{}: {e}", row.file))?;
         println!("cargo::rerun-if-changed={}", path.display());
         let scripts: Vec<String> = row.scripts.iter().map(|s| format!("{s:?}")).collect();
         let family = &row.family;
         let style = &row.style;
+        // The separate native Chinese face is also required for native release/acceptance
+        // builds. Keep it self-contained, but defer adding it to egui's fallback chains.
+        let source = if wasm || lantern_fonts_policy::default_face(family, style)
+            || required && lantern_fonts_policy::required_scripts(family, style).is_some()
+        {
+            format!("FontSource::Embedded(include_bytes!({path:?}))")
+        } else {
+            format!("FontSource::Local {{ file: {:?}, build_path: {path:?} }}", row.file)
+        };
         let _ = writeln!(
             out,
-            "    LanternFont {{ family: {family:?}, style: {style:?}, scripts: &[{}], bytes: include_bytes!({path:?}) }},",
+            "    LanternFont {{ family: {family:?}, style: {style:?}, scripts: &[{}], source: {source} }},",
             scripts.join(", "),
         );
     }
