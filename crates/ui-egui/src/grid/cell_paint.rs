@@ -289,6 +289,55 @@ pub(crate) fn paint_border(p: &Painter, pts: [Pos2; 2], style: BorderStyle, col:
     }
 }
 
+/// The shape of one conditional-format icon. Icons of one set differ by shape as well as by colour,
+/// so a reader who can't tell red from green still sees the level (audit U18).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum CfIconShape {
+    /// An arrow pointing `degrees` counter-clockwise from the right: 90 up, 0 sideways, -90 down.
+    Arrow(i32),
+    /// A ring filled to this fraction from the bottom (ratings, quarters).
+    Level(f32),
+    Circle,
+    Square,
+    Triangle,
+    Diamond,
+    Cross,
+}
+
+/// The shape for icon `idx` (0 = the lowest values) of `set`, which has `n` icons.
+pub(super) fn cf_icon_shape(set: &str, idx: usize, n: usize) -> CfIconShape {
+    let n = n.max(1);
+    let idx = idx.min(n - 1);
+    let lower = set.to_ascii_lowercase();
+    if lower.contains("arrow") {
+        // Down for the lowest, up for the highest, the levels between tilted evenly (3: sideways).
+        let step = 180 / (n as i32 - 1).max(1);
+        CfIconShape::Arrow(-90 + step * idx as i32)
+    } else if lower.contains("rating") || lower.contains("quarter") {
+        CfIconShape::Level(idx as f32 / (n - 1).max(1) as f32)
+    } else {
+        // Lowest to highest; the best level is always a circle, the worst a diamond or a cross.
+        let shapes: &[CfIconShape] = match n {
+            0..=3 => &[CfIconShape::Diamond, CfIconShape::Triangle, CfIconShape::Circle],
+            4 => &[CfIconShape::Diamond, CfIconShape::Triangle, CfIconShape::Square, CfIconShape::Circle],
+            _ => &[CfIconShape::Cross, CfIconShape::Diamond, CfIconShape::Triangle, CfIconShape::Square, CfIconShape::Circle],
+        };
+        let at = idx + shapes.len().saturating_sub(n);
+        shapes.get(at).or(shapes.last()).copied().unwrap_or(CfIconShape::Circle)
+    }
+}
+
+/// The three corners of an arrow head centred on `c`, `s` from tip to centre, pointing `degrees`
+/// counter-clockwise from the right, in clockwise order on screen.
+pub(super) fn cf_arrow_points(c: Pos2, s: f32, degrees: i32) -> [Pos2; 3] {
+    let a = (degrees as f32).to_radians();
+    // Screen y grows downwards.
+    let d = vec2(a.cos(), -a.sin());
+    let perp = vec2(-d.y, d.x);
+    let base = c - d * (0.1 * s);
+    [c + d * s, base + perp * s, base - perp * s]
+}
+
 pub(super) fn paint_cf_icon(p: &Painter, r: Rect, set: &str, idx: usize) {
     let n = lantern_grid_engine::cf::icon_count(set);
     let palette3 = [Color32::from_rgb(0xD1, 0x3B, 0x2F), Color32::from_rgb(0xF2, 0xB8, 0x2E), Color32::from_rgb(0x2E, 0x9E, 0x4F)];
@@ -302,28 +351,41 @@ pub(super) fn paint_cf_icon(p: &Painter, r: Rect, set: &str, idx: usize) {
             (0x2F as f32 * (1.0 - t) + 0x4F as f32 * t) as u8,
         )
     };
-    let lower = set.to_ascii_lowercase();
-    if lower.contains("arrow") {
-        let c = r.center();
-        let s = r.width() / 2.0;
-        let pts = if idx + 1 == n {
-            vec![pos2(c.x, c.y - s), pos2(c.x + s, c.y + 0.1 * s), pos2(c.x - s, c.y + 0.1 * s)]
-        } else if idx == 0 {
-            vec![pos2(c.x, c.y + s), pos2(c.x - s, c.y - 0.1 * s), pos2(c.x + s, c.y - 0.1 * s)]
-        } else {
-            vec![pos2(c.x + s, c.y), pos2(c.x - 0.1 * s, c.y - s), pos2(c.x - 0.1 * s, c.y + s)]
-        };
-        p.add(egui::Shape::convex_polygon(pts, col, Stroke::NONE));
-    } else if lower.contains("rating") || lower.contains("quarter") {
-        p.circle_stroke(r.center(), r.width() / 2.0 - 0.5, Stroke::new(1.0, Color32::GRAY));
-        let frac = idx as f32 / (n - 1).max(1) as f32;
-        p.rect_filled(
-            Rect::from_min_size(pos2(r.left() + 2.0, r.bottom() - 2.0 - (r.height() - 4.0) * frac), vec2(r.width() - 4.0, (r.height() - 4.0) * frac)),
-            1.0,
-            Color32::from_rgb(0x2B, 0x7C, 0xD3),
-        );
-    } else {
-        p.circle_filled(r.center(), r.width() / 2.0 - 0.5, col);
+    let c = r.center();
+    let s = r.width() / 2.0 - 0.5;
+    match cf_icon_shape(set, idx, n) {
+        CfIconShape::Arrow(degrees) => {
+            let pts = cf_arrow_points(c, r.width() / 2.0, degrees);
+            p.add(egui::Shape::convex_polygon(pts.to_vec(), col, Stroke::NONE));
+        }
+        CfIconShape::Level(frac) => {
+            p.circle_stroke(c, s, Stroke::new(1.0, Color32::GRAY));
+            p.rect_filled(
+                Rect::from_min_size(pos2(r.left() + 2.0, r.bottom() - 2.0 - (r.height() - 4.0) * frac), vec2(r.width() - 4.0, (r.height() - 4.0) * frac)),
+                1.0,
+                Color32::from_rgb(0x2B, 0x7C, 0xD3),
+            );
+        }
+        CfIconShape::Circle => {
+            p.circle_filled(c, s, col);
+        }
+        CfIconShape::Square => {
+            p.rect_filled(Rect::from_center_size(c, vec2(s * 1.6, s * 1.6)), 1.0, col);
+        }
+        CfIconShape::Triangle => {
+            let pts = vec![pos2(c.x, c.y - s), pos2(c.x + s, c.y + 0.8 * s), pos2(c.x - s, c.y + 0.8 * s)];
+            p.add(egui::Shape::convex_polygon(pts, col, Stroke::NONE));
+        }
+        CfIconShape::Diamond => {
+            let pts = vec![pos2(c.x, c.y - s), pos2(c.x + s, c.y), pos2(c.x, c.y + s), pos2(c.x - s, c.y)];
+            p.add(egui::Shape::convex_polygon(pts, col, Stroke::NONE));
+        }
+        CfIconShape::Cross => {
+            let k = s * 0.75;
+            let stroke = Stroke::new((s * 0.5).max(1.5), col);
+            p.line_segment([pos2(c.x - k, c.y - k), pos2(c.x + k, c.y + k)], stroke);
+            p.line_segment([pos2(c.x - k, c.y + k), pos2(c.x + k, c.y - k)], stroke);
+        }
     }
 }
 
@@ -342,5 +404,46 @@ pub(super) fn painted_halign(h: HAlign, rtl: bool) -> HAlign {
         HAlign::Left if rtl => HAlign::Right,
         HAlign::Right if rtl => HAlign::Left,
         h => h,
+    }
+}
+
+#[cfg(test)]
+mod icon_shape_tests {
+    use super::{CfIconShape, cf_arrow_points, cf_icon_shape};
+    use egui::pos2;
+
+    /// Snapshot of the shapes each kind of icon set paints, lowest level first: no two levels of a
+    /// set share a shape, so the set reads without colour.
+    #[test]
+    fn icon_sets_differ_by_shape_not_only_colour() {
+        let shapes = |set: &str, n: usize| (0..n).map(|i| cf_icon_shape(set, i, n)).collect::<Vec<_>>();
+        use CfIconShape::*;
+        assert_eq!(shapes("3TrafficLights1", 3), [Diamond, Triangle, Circle]);
+        assert_eq!(shapes("3Symbols", 3), [Diamond, Triangle, Circle]);
+        assert_eq!(shapes("4TrafficLights", 4), [Diamond, Triangle, Square, Circle]);
+        assert_eq!(shapes("5Boxes", 5), [Cross, Diamond, Triangle, Square, Circle]);
+        assert_eq!(shapes("3Arrows", 3), [Arrow(-90), Arrow(0), Arrow(90)]);
+        assert_eq!(shapes("5ArrowsGray", 5), [Arrow(-90), Arrow(-45), Arrow(0), Arrow(45), Arrow(90)]);
+        assert_eq!(shapes("4Rating", 4).len(), 4);
+        for (set, n) in [("3TrafficLights1", 3), ("3Signs", 3), ("4RedToBlack", 4), ("5Boxes", 5), ("3Arrows", 3), ("4Arrows", 4), ("5Arrows", 5), ("5Quarters", 5), ("4Rating", 4)] {
+            let all = shapes(set, n);
+            for (i, a) in all.iter().enumerate() {
+                for b in &all[i + 1..] {
+                    assert_ne!(a, b, "{set}: two levels share {a:?}");
+                }
+            }
+        }
+        // An index past the end is the top level, never a panic.
+        assert_eq!(cf_icon_shape("3Signs", 9, 3), Circle);
+    }
+
+    /// The arrow corners match the up, down and sideways arrows painted before.
+    #[test]
+    fn arrow_corners_point_the_right_way() {
+        let c = pos2(10.0, 10.0);
+        let close = |a: [egui::Pos2; 3], b: [egui::Pos2; 3]| a.iter().zip(b).all(|(p, q)| (p.x - q.x).abs() < 1e-3 && (p.y - q.y).abs() < 1e-3);
+        assert!(close(cf_arrow_points(c, 4.0, 90), [pos2(10.0, 6.0), pos2(14.0, 10.4), pos2(6.0, 10.4)]));
+        assert!(close(cf_arrow_points(c, 4.0, -90), [pos2(10.0, 14.0), pos2(6.0, 9.6), pos2(14.0, 9.6)]));
+        assert!(close(cf_arrow_points(c, 4.0, 0), [pos2(14.0, 10.0), pos2(9.6, 14.0), pos2(9.6, 6.0)]));
     }
 }
