@@ -6,6 +6,17 @@
 /// Returns the Italian translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Sort Ascending" => "Ordina in ordine crescente",
+        "Sort Descending" => "Ordina in ordine decrescente",
+        "Select All" => "Seleziona tutto",
+        "Select All Search Results" => "Seleziona tutti i risultati della ricerca",
+        "Search" => "Cerca",
+        "Apply" => "Applica",
+        "Macros preserved (not executed)" => "Macro conservate (non eseguite)",
+        "{name} options" => "Opzioni di {name}",
+        "Layout {n}" => "Layout {n}",
+        "Series {n}" => "Serie {n}",
+        "Undo {action}" => "Annulla: {action}",
         "Generate GETPIVOTDATA" => "Genera GETPIVOTDATA",
         "Refresh on edit" => "Aggiorna durante la modifica",
         "Linear Trend" => "Tendenza lineare",

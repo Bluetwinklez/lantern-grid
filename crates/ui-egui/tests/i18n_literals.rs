@@ -1,4 +1,4 @@
-//! Guard `src/dialogs/` and UI modules against raw English string literals in UI widget calls.
+//! Guard the crate's production source against raw English string literals in UI widget calls.
 use std::path::{Path, PathBuf};
 
 const METHOD_CALLS: &[&str] = &[
@@ -256,7 +256,7 @@ fn find_raw_literals_in_source(source: &str) -> Vec<(usize, String, String)> {
                         if let Some(Tok::Punct('!')) = tokens.get(j + 1)
                             && let Some(Tok::Punct('(')) = tokens.get(j + 2)
                             && let Some(Tok::Str { text, line }) = tokens.get(j + 3)
-                            && has_ascii_letter_outside_braces(text)
+                            && (has_ascii_letter_outside_braces(text) || (text.trim() == "{}" && text.starts_with(' ') && text.ends_with(' ')))
                         {
                             violations.push((*line, format!("{call_name}(format!)"), text.clone()));
                         }
@@ -280,14 +280,38 @@ fn check_file(path: &Path, files: &mut usize, failures: &mut Vec<String>) {
 }
 
 fn check_dir(dir: &Path, files: &mut usize, failures: &mut Vec<String>) {
-    for entry in std::fs::read_dir(dir).expect("dialogs directory") {
+    for entry in std::fs::read_dir(dir).expect("UI source directory") {
         let path = entry.expect("directory entry").path();
         if path.is_dir() {
             check_dir(&path, files, failures);
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
+        } else if path.extension().is_some_and(|ext| ext == "rs") && !is_external_test_module(&path) {
             check_file(&path, files, failures);
         }
     }
+}
+
+// The inline lexer ignores cfg(test) items. Out-of-line test modules need the
+// same treatment, which is determined by the module declaration in their parent.
+fn is_external_test_module(path: &Path) -> bool {
+    if path.file_name().and_then(|name| name.to_str()) != Some("tests.rs") {
+        return false;
+    }
+    let Some(parent) = path.parent() else { return false };
+    let Ok(source) = std::fs::read_to_string(parent.with_extension("rs")) else { return false };
+    source.lines().zip(source.lines().skip(1)).any(|(attr, declaration)| {
+        matches!(attr.trim(), "#[cfg(test)]" | "#[cfg(all(test, not(target_arch = \"wasm32\")))]")
+            && declaration.trim() == "mod tests;"
+    })
+}
+
+#[test]
+fn crate_routes_widget_literals_through_tr() {
+    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    assert!(src.join("lib.rs").is_file(), "missing crate source directory: {}", src.display());
+    let mut files = 0;
+    let mut failures = Vec::new();
+    check_dir(&src, &mut files, &mut failures);
+    assert!(failures.is_empty(), "Raw or padded UI literals in {}:\n{}", src.display(), failures.join("\n"));
 }
 
 #[test]
@@ -321,7 +345,8 @@ fn lint_rejects_raw_literals_and_allows_translated_or_symbolic() {
     let bad = r#"
         fn ui_bad(ui: &mut egui::Ui, b: &mut bool) {
             ui.label("Match case");
-            ui.button("OK");
+            ui.button("  OK  ");
+            ui.button(format!(" {} ", lang.tr("OK")));
             ui.checkbox(b, "Within workbook");
             ui.radio_value(&mut mode, "fixed".to_string(), "Always this range:");
             ui.label(format!("Version {}", 1));
@@ -335,7 +360,7 @@ fn lint_rejects_raw_literals_and_allows_translated_or_symbolic() {
         }
     "#;
     let hits = find_raw_literals_in_source(bad);
-    assert_eq!(hits.len(), 12, "expected 12 violations, got {hits:?}");
+    assert_eq!(hits.len(), 13, "expected 13 violations, got {hits:?}");
 
     let good = r#"
         fn ui_good(ui: &mut egui::Ui, b: &mut bool, lang: Language) {
@@ -346,9 +371,10 @@ fn lint_rejects_raw_literals_and_allows_translated_or_symbolic() {
             ui.label(lang.tr_fill("Version {v}", &[("v", "1")]));
             ui.label("%");
             ui.small_button("▲");
-            ui.label(format!(" {} ", lang.tr("Cancel")));
+            ui.add(egui::Button::new(lang.tr("Cancel")).min_size(egui::vec2(64.0, 0.0)));
             ui.label(format!("{}. {kind}  {} {ranges}", 1, lang.tr("applies to")));
             response.on_hover_text(format!("{text}\n{id}"));
+            ui.label(format!("{} ", separator));
             ui.button("▾").on_hover_text(lang.tr("Open the macro in the step editor"));
             ui.button("▾").on_disabled_hover_text(lang.tr_fill("Run until step {step}", &[("step", step)]));
             egui::ComboBox::from_id_salt("kind").selected_text(lang.tr("Absolute"));

@@ -6,6 +6,17 @@
 /// Returns the Greek translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Sort Ascending" => "Αύξουσα ταξινόμηση",
+        "Sort Descending" => "Φθίνουσα ταξινόμηση",
+        "Select All" => "Επιλογή όλων",
+        "Select All Search Results" => "Επιλογή όλων των αποτελεσμάτων αναζήτησης",
+        "Search" => "Αναζήτηση",
+        "Apply" => "Εφαρμογή",
+        "Macros preserved (not executed)" => "Οι μακροεντολές διατηρήθηκαν (δεν εκτελέστηκαν)",
+        "{name} options" => "Επιλογές για {name}",
+        "Layout {n}" => "Διάταξη {n}",
+        "Series {n}" => "Σειρά {n}",
+        "Undo {action}" => "Αναίρεση: {action}",
         "Generate GETPIVOTDATA" => "Δημιουργία GETPIVOTDATA",
         "Refresh on edit" => "Ανανέωση κατά την επεξεργασία",
         "Linear Trend" => "Γραμμική τάση",

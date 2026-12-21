@@ -9,6 +9,13 @@
 
 /// English label → Japanese, the shared reference set.
 pub(super) const CORE: &[(&str, &str)] = &[
+    ("Select All", "すべて選択"),
+    ("Select All Search Results", "検索結果をすべて選択"),
+    ("Macros preserved (not executed)", "マクロは保持されています（未実行）"),
+    ("{name} options", "{name}のオプション"),
+    ("Layout {n}", "レイアウト {n}"),
+    ("Series {n}", "系列 {n}"),
+    ("Undo {action}", "元に戻す：{action}"),
     ("Diagram", "図解"),
     ("Decorative Text", "装飾文字"),
     ("Paste", "貼り付け"),

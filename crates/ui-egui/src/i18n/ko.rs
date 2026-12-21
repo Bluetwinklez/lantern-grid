@@ -4,6 +4,19 @@
 /// Returns the Korean translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Sort Ascending" => "오름차순 정렬",
+        "Sort Descending" => "내림차순 정렬",
+        "Select All" => "모두 선택",
+        "Select All Search Results" => "검색 결과 모두 선택",
+        "Search" => "검색",
+        "Clear Filter" => "필터 지우기",
+        "Apply" => "적용",
+        "OK" => "확인",
+        "Macros preserved (not executed)" => "매크로 보존됨(실행되지 않음)",
+        "{name} options" => "{name} 옵션",
+        "Layout {n}" => "레이아웃 {n}",
+        "Series {n}" => "계열 {n}",
+        "Undo {action}" => "실행 취소: {action}",
         "Generate GETPIVOTDATA" => "GETPIVOTDATA 생성",
         "Refresh on edit" => "편집 시 새로 고침",
         "Linear Trend" => "선형 추세",

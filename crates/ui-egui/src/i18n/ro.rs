@@ -9,6 +9,17 @@
 /// Returns the Romanian translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Sort Ascending" => "Sortare ascendentă",
+        "Sort Descending" => "Sortare descendentă",
+        "Select All" => "Selectează tot",
+        "Select All Search Results" => "Selectează toate rezultatele căutării",
+        "Search" => "Caută",
+        "Apply" => "Aplică",
+        "Macros preserved (not executed)" => "Macrocomenzi păstrate (neexecutate)",
+        "{name} options" => "Opțiuni pentru {name}",
+        "Layout {n}" => "Aspectul {n}",
+        "Series {n}" => "Seria {n}",
+        "Undo {action}" => "Anulează: {action}",
         "Generate GETPIVOTDATA" => "Generează GETPIVOTDATA",
         "Refresh on edit" => "Reîmprospătare la editare",
         "Linear Trend" => "Tendință liniară",

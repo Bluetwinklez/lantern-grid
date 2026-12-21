@@ -374,7 +374,7 @@ fn python_badge(app: &mut SheetApp, ui: &mut egui::Ui, t: &Tokens) -> Option<Rec
     ui.painter().galley(pill.center() - text.size() / 2.0, text, t.on_badge);
     let label = app.ui.language.tr("Python Mode").to_string();
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
-    let resp = resp.on_hover_text(format!("{label} (Ctrl+Alt+Shift+P)"));
+    let resp = resp.on_hover_text(crate::widgets::tip_text(ui, "Python Mode"));
     if resp.clicked() {
         app.toggle_python_mode();
     }
@@ -435,7 +435,7 @@ fn name_box(app: &mut SheetApp, ui: &mut egui::Ui, t: &Tokens) -> Rect {
     let r = ui.interact(mb, id.with("drop"), Sense::click());
     egui::Popup::menu(&r).show(|ui| {
         if names.is_empty() {
-            ui.label(egui::RichText::new("No names defined").italics());
+            ui.label(egui::RichText::new(app.ui.language.tr("No names defined")).italics());
         }
         for n in names {
             if ui.button(&n).clicked() {

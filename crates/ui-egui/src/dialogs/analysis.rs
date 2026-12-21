@@ -351,10 +351,10 @@ fn solver_options(ui: &mut egui::Ui, d: &mut Dialog, edit: impl Fn(&mut egui::Ui
     // window takes all the height it is offered.
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button(format!(" {} ", lang.tr("Cancel"))).clicked() {
+            if ui.add(egui::Button::new(lang.tr("Cancel")).min_size(egui::vec2(64.0, 0.0))).clicked() {
                 cancel_solver_options(d);
             }
-            if ui.button(format!("  {}  ", lang.tr("OK"))).clicked() {
+            if ui.add(egui::Button::new(lang.tr("OK")).min_size(egui::vec2(64.0, 0.0))).clicked() {
                 done = true;
             }
         });
@@ -658,11 +658,13 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let t = crate::theme::Tokens::get(ui.ctx());
-            let solve = ui.add(egui::Button::new(egui::RichText::new(format!("  {}  ", lang.tr("Solve"))).color(t.on_accent)).fill(t.accent));
+            let solve = ui.add(
+                egui::Button::new(egui::RichText::new(lang.tr("Solve")).color(t.on_accent)).min_size(egui::vec2(64.0, 0.0)).fill(t.accent),
+            );
             if solve.clicked() && !text(d, "objective").trim().is_empty() {
                 *confirm = true;
             }
-            if ui.button(format!(" {} ", lang.tr("Close"))).clicked() {
+            if ui.add(egui::Button::new(lang.tr("Close")).min_size(egui::vec2(64.0, 0.0))).clicked() {
                 *open = false;
             }
         });

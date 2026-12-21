@@ -4,6 +4,19 @@
 /// Returns the Serbian translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Sort Ascending" => "Сортирај растуће",
+        "Sort Descending" => "Сортирај опадајуће",
+        "Select All" => "Изабери све",
+        "Select All Search Results" => "Изабери све резултате претраге",
+        "Search" => "Претрага",
+        "Clear Filter" => "Обриши филтер",
+        "Apply" => "Примени",
+        "OK" => "У реду",
+        "Macros preserved (not executed)" => "Макрои су сачувани (нису извршени)",
+        "{name} options" => "Опције за {name}",
+        "Layout {n}" => "Распоред {n}",
+        "Series {n}" => "Серија {n}",
+        "Undo {action}" => "Опозови: {action}",
         "Generate GETPIVOTDATA" => "Generiši GETPIVOTDATA",
         "Refresh on edit" => "Osveži pri izmeni",
         "Linear Trend" => "Linearni trend",

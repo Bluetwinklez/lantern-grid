@@ -54,7 +54,7 @@ pub(super) fn name_manager(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
     });
     ui.add_space(8.0);
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if ui.button(format!(" {} ", lang.tr("Close"))).clicked() {
+        if ui.add(egui::Button::new(lang.tr("Close")).min_size(egui::vec2(64.0, 0.0))).clicked() {
             *open = false;
         }
     });

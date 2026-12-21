@@ -4,6 +4,17 @@
 /// Returns the Ukrainian translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Sort Ascending" => "Сортувати за зростанням",
+        "Sort Descending" => "Сортувати за спаданням",
+        "Select All" => "Вибрати все",
+        "Select All Search Results" => "Вибрати всі результати пошуку",
+        "Search" => "Пошук",
+        "Apply" => "Застосувати",
+        "Macros preserved (not executed)" => "Макроси збережено (не виконано)",
+        "{name} options" => "Параметри: {name}",
+        "Layout {n}" => "Макет {n}",
+        "Series {n}" => "Ряд {n}",
+        "Undo {action}" => "Скасувати: {action}",
         "Generate GETPIVOTDATA" => "Створювати GETPIVOTDATA",
         "Refresh on edit" => "Оновлювати під час змін",
         "Linear Trend" => "Лінійне наближення",

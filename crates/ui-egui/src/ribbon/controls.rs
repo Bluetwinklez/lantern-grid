@@ -142,6 +142,7 @@ struct ComboPopupOptions {
 /// Arrow and Enter keys (taken out of the input so a filter field never sees them), the filter
 /// field when `text` is given, and the rows its text matches.
 fn combo_head(ui: &mut Ui, text: Option<(&mut String, egui::Id)>, open_now: bool, sel: i32, items: &[(&str, String)]) -> ComboHead {
+    let lang = crate::i18n::current(ui.ctx());
     let (mut down, mut up, mut enter) = (false, false, false);
     ui.input(|i| {
         down = i.key_pressed(egui::Key::ArrowDown);
@@ -156,7 +157,7 @@ fn combo_head(ui: &mut Ui, text: Option<(&mut String, egui::Id)>, open_now: bool
     }
     let mut lower = String::new();
     if let Some((text, text_id)) = text {
-        let te = ui.add(egui::TextEdit::singleline(text).id(text_id).desired_width(220.0).hint_text("Type to filter…"));
+        let te = ui.add(egui::TextEdit::singleline(text).id(text_id).desired_width(220.0).hint_text(lang.tr("Type to filter…")));
         if open_now && !te.has_focus() {
             ui.ctx().memory_mut(|m| m.request_focus(text_id));
             // Select all once focus lands so typing replaces the filter.

@@ -4,6 +4,17 @@
 /// Returns the Russian translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Sort Ascending" => "Сортировка по возрастанию",
+        "Sort Descending" => "Сортировка по убыванию",
+        "Select All" => "Выбрать всё",
+        "Select All Search Results" => "Выбрать все результаты поиска",
+        "Search" => "Поиск",
+        "Apply" => "Применить",
+        "Macros preserved (not executed)" => "Макросы сохранены (не выполнены)",
+        "{name} options" => "Параметры: {name}",
+        "Layout {n}" => "Макет {n}",
+        "Series {n}" => "Ряд {n}",
+        "Undo {action}" => "Отменить: {action}",
         "Generate GETPIVOTDATA" => "Создавать GETPIVOTDATA",
         "Refresh on edit" => "Обновлять при изменении",
         "Linear Trend" => "Линейное приближение",

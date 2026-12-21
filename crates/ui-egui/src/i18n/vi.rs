@@ -6,6 +6,13 @@
 /// Returns the Vietnamese translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Select All" => "Chọn tất cả",
+        "Select All Search Results" => "Chọn tất cả kết quả tìm kiếm",
+        "Macros preserved (not executed)" => "Đã giữ lại macro (chưa chạy)",
+        "{name} options" => "Tùy chọn {name}",
+        "Layout {n}" => "Bố cục {n}",
+        "Series {n}" => "Chuỗi {n}",
+        "Undo {action}" => "Hoàn tác: {action}",
         "Generate GETPIVOTDATA" => "Tạo GETPIVOTDATA",
         "Refresh on edit" => "Làm mới khi chỉnh sửa",
         "Linear Trend" => "Xu hướng tuyến tính",

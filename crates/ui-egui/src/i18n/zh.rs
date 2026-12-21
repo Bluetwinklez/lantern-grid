@@ -4,6 +4,19 @@
 /// Returns the Chinese translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Sort Ascending" => "升序排序",
+        "Sort Descending" => "降序排序",
+        "Select All" => "全选",
+        "Select All Search Results" => "选择所有搜索结果",
+        "Search" => "搜索",
+        "Clear Filter" => "清除筛选",
+        "Apply" => "应用",
+        "OK" => "确定",
+        "Macros preserved (not executed)" => "已保留宏（未执行）",
+        "{name} options" => "{name}选项",
+        "Layout {n}" => "布局 {n}",
+        "Series {n}" => "系列 {n}",
+        "Undo {action}" => "撤销：{action}",
         "Generate GETPIVOTDATA" => "生成 GETPIVOTDATA",
         "Refresh on edit" => "编辑时刷新",
         "Linear Trend" => "线性趋势",

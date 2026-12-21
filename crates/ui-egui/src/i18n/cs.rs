@@ -4,6 +4,18 @@
 /// Returns the Czech translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Sort Ascending" => "Seřadit vzestupně",
+        "Sort Descending" => "Seřadit sestupně",
+        "Select All" => "Vybrat vše",
+        "Select All Search Results" => "Vybrat všechny výsledky hledání",
+        "Search" => "Hledat",
+        "Apply" => "Použít",
+        "OK" => "OK",
+        "Macros preserved (not executed)" => "Makra zachována (nespuštěna)",
+        "{name} options" => "Možnosti: {name}",
+        "Layout {n}" => "Rozložení {n}",
+        "Series {n}" => "Řada {n}",
+        "Undo {action}" => "Zpět: {action}",
         "Generate GETPIVOTDATA" => "Generovat GETPIVOTDATA",
         "Refresh on edit" => "Aktualizovat při úpravě",
         "Linear Trend" => "Lineární trend",

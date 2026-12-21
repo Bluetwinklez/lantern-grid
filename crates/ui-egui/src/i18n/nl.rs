@@ -4,6 +4,18 @@
 /// Returns the Dutch translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "Sort Ascending" => "Oplopend sorteren",
+        "Sort Descending" => "Aflopend sorteren",
+        "Select All" => "Alles selecteren",
+        "Select All Search Results" => "Alle zoekresultaten selecteren",
+        "Search" => "Zoeken",
+        "Apply" => "Toepassen",
+        "OK" => "OK",
+        "Macros preserved (not executed)" => "Macro’s behouden (niet uitgevoerd)",
+        "{name} options" => "Opties voor {name}",
+        "Layout {n}" => "Indeling {n}",
+        "Series {n}" => "Reeks {n}",
+        "Undo {action}" => "Ongedaan maken: {action}",
         "Generate GETPIVOTDATA" => "GETPIVOTDATA genereren",
         "Refresh on edit" => "Vernieuwen bij bewerken",
         "Linear Trend" => "Lineaire trend",
