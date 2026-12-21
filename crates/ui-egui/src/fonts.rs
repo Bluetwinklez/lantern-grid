@@ -410,18 +410,39 @@ fn installed_in(cat: &[Face], names: &[String]) -> Vec<String> {
 /// offers, and what we substitute), then every other installed family A–Z. Never blocks: until the
 /// background scan finishes it returns just the standard names.
 pub fn families() -> Vec<String> {
-    let mut out: Vec<String> = crate::ribbon::FONTS.iter().map(|s| s.to_string()).collect();
-    let Some(cat) = catalog_now() else { return out };
-    let mut seen: HashSet<String> = out.iter().map(|s| s.to_lowercase()).collect();
-    let mut installed: Vec<String> = cat.iter().map(|f| f.family.clone()).collect();
-    installed.sort_by_key(|a| a.to_lowercase());
-    installed.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
-    for f in installed {
-        if seen.insert(f.to_lowercase()) {
-            out.push(f);
+    family_list().into_owned()
+}
+
+/// The full list, built once after the scan has finished.
+static FAMILIES: OnceLock<Vec<String>> = OnceLock::new();
+
+#[cfg(test)]
+thread_local! {
+    static FAMILY_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// [`families`] without a copy: a dialog drawn every frame borrows the list, which is sorted and
+/// deduplicated once after the scan instead of on every frame. Until the scan finishes it is just
+/// the standard names.
+pub fn family_list() -> std::borrow::Cow<'static, [String]> {
+    let standard = || crate::ribbon::FONTS.iter().map(|s| s.to_string()).collect::<Vec<String>>();
+    let Some(cat) = catalog_now() else { return std::borrow::Cow::Owned(standard()) };
+    let list = FAMILIES.get_or_init(|| {
+        #[cfg(test)]
+        FAMILY_BUILDS.with(|count| count.set(count.get() + 1));
+        let mut out = standard();
+        let mut seen: HashSet<String> = out.iter().map(|s| s.to_lowercase()).collect();
+        let mut installed: Vec<String> = cat.iter().map(|f| f.family.clone()).collect();
+        installed.sort_by_key(|a| a.to_lowercase());
+        installed.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        for f in installed {
+            if seen.insert(f.to_lowercase()) {
+                out.push(f);
+            }
         }
-    }
-    out
+        out
+    });
+    std::borrow::Cow::Borrowed(list.as_slice())
 }
 
 /// The egui family name for one role of one family: `fnt:{family}:{b|n}{i|n}`.
@@ -541,6 +562,23 @@ pub(crate) fn is_emboldened(family: &egui::FontFamily) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The font combo asks for the list every frame; after the scan it is built at most once and
+    /// then borrowed, never rebuilt (audit P11).
+    #[test]
+    fn the_family_list_is_built_once_and_then_borrowed() {
+        let _ = catalog();
+        FAMILY_BUILDS.with(|count| count.set(0));
+        let first = family_list();
+        let again = family_list();
+        let third = family_list();
+        assert!(matches!(first, std::borrow::Cow::Borrowed(_)));
+        assert_eq!(first.as_ptr(), again.as_ptr());
+        assert_eq!(first.as_ptr(), third.as_ptr());
+        assert!(FAMILY_BUILDS.with(std::cell::Cell::get) <= 1, "the list was rebuilt");
+        assert_eq!(families(), first.to_vec());
+        assert!(first.len() >= crate::ribbon::FONTS.len());
+    }
 
     #[test]
     fn style_names_map_to_weight_and_slant() {

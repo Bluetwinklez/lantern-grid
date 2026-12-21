@@ -395,6 +395,12 @@ fn desktop_args(args: &[String], control_port: Option<u16>, control_token: Optio
     parsed
 }
 
+/// Whether the app's own arguments ask for the version. Before `--` only: everything after it is
+/// a file, even one named `--version`.
+fn asks_for_version(arguments: &[std::ffi::OsString]) -> bool {
+    arguments.iter().take_while(|a| *a != "--").any(|a| a == "--version" || a == "-V")
+}
+
 /// A nightly owns no control channel, and only options count: everything after `--` is a file, so a
 /// document named `--control` is opened rather than read as a flag.
 fn nightly_control_refused(nightly: bool, args: &[String]) -> bool {
@@ -413,6 +419,12 @@ fn main() -> eframe::Result<()> {
     }
     // Then the Launcher protocol and the version query (see `prepare_launch`).
     let Some(arguments) = prepare_launch() else { return Ok(()) };
+    // `--version` is answered next, before the log file, the panic hook, the update helper and
+    // the control token root: it needs only the channel `prepare_launch` selected.
+    if asks_for_version(&arguments) {
+        println!("Lantern Grid {}", lantern_grid_ui_egui::channel::version());
+        return Ok(());
+    }
     // A nightly profile owns its control tokens as well, so even a nightly build that is asked
     // for a control server can never write the stable app's token file.
     if let Some(root) = launch_profile::current().root() {
@@ -455,11 +467,6 @@ fn main() -> eframe::Result<()> {
             eprintln!("Lantern Grid update helper failed: {e}");
             std::process::exit(1);
         }
-        return Ok(());
-    }
-    // Before `--` only: everything after it is a file, even one named `--version`.
-    if arguments.iter().take_while(|a| *a != "--").any(|a| a == "--version" || a == "-V") {
-        println!("Lantern Grid {}", lantern_grid_ui_egui::channel::version());
         return Ok(());
     }
     // The control channel is a stable-only service: a nightly window owns no port, writes no
@@ -736,6 +743,15 @@ mod launch_separator_tests {
         let argv: Vec<std::ffi::OsString> =
             ["--launch-profile", "nightly-v1", "--profile-root", foreign, "--"].iter().map(std::ffi::OsString::from).collect();
         assert!(launch_profile::parse(argv).is_err(), "a root that is not absolute on this platform must be refused");
+    }
+
+    #[test]
+    fn version_is_asked_only_before_the_separator() {
+        let args = |words: &[&str]| words.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+        assert!(asks_for_version(&args(&["--version"])));
+        assert!(asks_for_version(&args(&["-V", "a.file"])));
+        assert!(!asks_for_version(&args(&["--", "--version"])), "after -- it is a file");
+        assert!(!asks_for_version(&args(&["a.file"])));
     }
 
     #[test]

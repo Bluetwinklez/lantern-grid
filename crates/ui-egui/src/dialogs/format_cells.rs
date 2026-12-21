@@ -120,8 +120,9 @@ pub(super) fn format_cells(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
         }
         "Font" => {
             egui::ComboBox::from_label(lang.tr("Font")).selected_text(st.font.name.clone()).show_ui(ui, |ui| {
-                for f in crate::fonts::families() {
-                    ui.selectable_value(&mut st.font.name, f.clone(), f.clone());
+                // Borrowed: the list is built once after the font scan, not every frame.
+                for f in crate::fonts::family_list().iter() {
+                    ui.selectable_value(&mut st.font.name, f.clone(), f.as_str());
                 }
             });
             ui.add(egui::Slider::new(&mut st.font.size, 6.0..=72.0).text(lang.tr("Size")));
