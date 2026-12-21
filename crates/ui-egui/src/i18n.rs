@@ -739,6 +739,30 @@ mod tests {
         }
     }
 
+    /// The macro editor, its dialogs and the control dialogs used to stay in English.
+    #[test]
+    fn macro_editor_strings_are_translated_in_every_catalog() {
+        for key in [
+            "Add Step",
+            "Run to Here",
+            "Save changes to macro “{name}”?",
+            "Check passed. Cells it writes: {cells}. Of those, holding data now (red): {conflicts}.",
+            "Finished as one undo step. Steps run: {count}.",
+            "Stopped; the changes were undone.",
+            "Repeat for each row",
+            "Overwrite the data",
+            "Trust Scripts",
+            "Assign Action: {name}",
+            "Locked (when the sheet is protected)",
+        ] {
+            assert_eq!(Language::En.tr(key), key);
+            for language in Language::ALL.into_iter().filter(|l| *l != Language::En) {
+                let shown = language.translated(key).unwrap_or_else(|| panic!("{}: no row for {key:?}", language.code()));
+                assert!(!shown.trim().is_empty() && shown != key && !shown.contains('\n'), "{}: bad translation for {key:?}", language.code());
+            }
+        }
+    }
+
     /// Labels and accessible names that used to fall back to English in every catalog (audit U08).
     #[test]
     fn leftover_labels_are_translated_in_every_catalog() {
