@@ -34,6 +34,8 @@ pub(crate) struct FileJobs {
     queued_opens: std::collections::VecDeque<OpenJob>,
     open: Option<Background<OpenResult>>,
     write: Option<PendingWrite>,
+    /// A print job's PDF being rendered (see `SheetApp::print_now`).
+    pub(super) print: Option<Background<EngineResult<file::RenderedPrint>>>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -632,6 +632,50 @@ impl WrittenExport {
     }
 }
 
+/// A print renders the workbook revision selected at submission, off the UI thread.
+pub struct PrintJob {
+    wb: std::sync::Arc<lantern_grid_model::Workbook>,
+    title: String,
+    source_path: String,
+    params: Json,
+}
+
+impl PrintJob {
+    pub fn new(s: &Session, params: Json) -> Result<Self> {
+        let d = s.doc()?;
+        Ok(Self { wb: d.wb.clone(), title: d.display_title(), source_path: d.path.clone().unwrap_or_default(), params })
+    }
+
+    /// Renders the print-ready PDF. Touches no session state, so it can run on a worker.
+    pub fn render(self) -> Result<RenderedPrint> {
+        let (bytes, pages, request) = super::print::print_snapshot(&self.wb, &self.title, &self.source_path, &self.params)?;
+        Ok(RenderedPrint { bytes, pages, request, params: self.params })
+    }
+}
+
+/// A rendered print job waiting to be handed to the printer.
+pub struct RenderedPrint {
+    bytes: Vec<u8>,
+    pages: usize,
+    request: Option<crate::UiRequest>,
+    params: Json,
+}
+
+impl RenderedPrint {
+    pub fn pages(&self) -> usize {
+        self.pages
+    }
+
+    /// Records the print like the `file.print` command does and returns the PDF bytes.
+    pub fn finish(self, s: &mut Session) -> Vec<u8> {
+        s.ui_requests.extend(self.request);
+        if s.journal_paused == 0 {
+            s.push_journal("file.print", super::journal_params(&self.params));
+        }
+        self.bytes
+    }
+}
+
 fn properties(s: &mut Session, p: &Json) -> Result<Json> {
     edit(s, |cx| {
         let pr = &mut cx.wb.props;

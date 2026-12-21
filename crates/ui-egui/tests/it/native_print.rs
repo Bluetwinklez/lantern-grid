@@ -130,3 +130,36 @@ fn repeated_fast_jobs_each_surface_an_identical_receipt() {
         assert!(app.toast.is_none());
     }
 }
+
+#[test]
+/// A print request renders on a worker: it returns with a pending job, and the PDF reaches the printer when the job is polled.
+fn a_print_request_returns_a_pending_job() {
+    let mut session = Session::new();
+    session.new_workbook();
+    let mut app = SheetApp::new(session, Services::default());
+    app.run("cell.set", json!({"cell":"A1", "input":"A sheet to print"})).unwrap();
+    app.printing.printers.push(Printer::new("Queue").is_default(true));
+    app.run("ui.printSettings", json!({"printer":"Queue"})).unwrap();
+    let jobs = Rc::new(RefCell::new(Vec::new()));
+    let observed = jobs.clone();
+    app.services.print_native = Some(Box::new(move |bytes, _| {
+        observed.borrow_mut().push(bytes);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        sender.send(Ok("queued".into())).unwrap();
+        receiver
+    }));
+    app.print_now(json!({}));
+    assert!(app.print_render_pending(), "the request returns before the PDF is rendered");
+    assert!(jobs.borrow().is_empty(), "nothing is spooled until the job is polled");
+    let ctx = egui::Context::default();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while app.print_render_pending() && std::time::Instant::now() < deadline {
+        app.poll_printing(&ctx);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(!app.print_render_pending(), "the render finished");
+    let jobs = jobs.borrow();
+    assert_eq!(jobs.len(), 1);
+    assert!(jobs[0].starts_with(b"%PDF"));
+    assert!(app.session.journal.iter().any(|(id, _)| id == "file.print"), "the print is journaled like the command");
+}

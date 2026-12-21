@@ -248,6 +248,14 @@ pub(super) fn export_pdf_snapshot(wb: &Workbook, title: &str, path: &str, p: &Js
     Ok((write_pdf(pdf.bytes, pdf.pages, p)?, notice))
 }
 
+/// `file.print` over a snapshot of the workbook, for a worker thread: the PDF bytes, the page
+/// count and the notice to show when an Arabic font was missing.
+pub(super) fn print_snapshot(wb: &Workbook, title: &str, path: &str, p: &Json) -> Result<(Vec<u8>, usize, Option<crate::UiRequest>)> {
+    let pdf = render_for_command(wb, title, path, p, "file.print")?;
+    let notice = pdf.missing_arabic_font.then(|| crate::UiRequest::Message(MISSING_ARABIC_FONT.into()));
+    Ok((pdf.bytes, pdf.pages, notice))
+}
+
 /// Adds `.pdf` to PDF/print output paths that do not already end in `.pdf` (case-insensitive).
 pub(crate) fn ensure_pdf_extension(path: &str) -> String {
     let has_pdf = std::path::Path::new(path).extension().and_then(std::ffi::OsStr::to_str).is_some_and(|e| e.eq_ignore_ascii_case("pdf"));

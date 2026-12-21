@@ -1,6 +1,11 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::{Json, SheetApp, json, now_ms, printing};
 
+#[cfg(not(target_arch = "wasm32"))]
+use super::background::Background;
+#[cfg(not(target_arch = "wasm32"))]
+use lantern_grid_engine::cmd::file::PrintJob;
+
 impl SheetApp {
     /// Web: `file.exportPdf` without a path returns the PDF as base64; hand it to the browser as a download.
     pub(super) fn deliver_pdf(&self, result: &Json) {
@@ -39,8 +44,79 @@ impl SheetApp {
     /// browser. Rendering errors use the usual alert; asynchronous spooler errors stay visible
     /// on the Print page. The engine command still returns PDF bytes without submitting.
     pub fn print_now(&mut self, params: Json) {
+        #[cfg(not(target_arch = "wasm32"))]
+        match self.start_print_render(&params) {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(error) => {
+                self.alert(error);
+                return;
+            }
+        }
         if let Err(error) = self.submit_print(params) {
             self.alert(error);
+        }
+    }
+
+    /// Desktop printing renders the PDF on a worker, so a large print job doesn't freeze the
+    /// window; [`Self::poll_printing`] hands the finished PDF to the printer. Returns whether a job
+    /// was started: writing to a path, macro debugging and recording keep the synchronous route.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn start_print_render(&mut self, params: &Json) -> Result<bool, String> {
+        if self.services.print_native.is_none()
+            || params.get("path").and_then(Json::as_str).is_some_and(|p| !p.is_empty())
+            || self.session.macro_debug.is_some()
+            || self.session.recorder.is_some()
+        {
+            return Ok(false);
+        }
+        if !self.printing.ready() {
+            return Err("Select an available printer in File > Print before submitting.".into());
+        }
+        if self.file_jobs.print.is_some() || self.printing.busy() {
+            return Err("A print job is already being submitted.".into());
+        }
+        self.settle_drafts()?;
+        let job = PrintJob::new(&self.session, params.clone()).map_err(|e| e.to_string())?;
+        let job = Background::start("workbook-print", move || job.render()).map_err(|e| e.to_string())?;
+        self.file_jobs.print = Some(job);
+        self.wake_background_logic = true;
+        Ok(true)
+    }
+
+    /// Whether a print job is still being rendered on its worker.
+    pub fn print_render_pending(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.file_jobs.print.is_some()
+        }
+        #[cfg(target_arch = "wasm32")]
+        false
+    }
+
+    /// Hands a finished background render to the printer.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn poll_print_render(&mut self, ctx: &egui::Context) {
+        let Some(outcome) = self.file_jobs.print.as_ref().and_then(|job| job.poll(ctx)) else { return };
+        self.file_jobs.print = None;
+        let rendered = match outcome {
+            Ok(Ok(rendered)) => rendered,
+            Ok(Err(e)) => {
+                self.alert(e.to_string());
+                return;
+            }
+            Err(e) => {
+                self.alert(e.into());
+                return;
+            }
+        };
+        let bytes = rendered.finish(&mut self.session);
+        self.after_engine();
+        let Some(submit) = &self.services.print_native else { return };
+        if self.printing.begin(submit(bytes, self.printing.settings.clone())).is_err() {
+            self.alert("A print job is already being submitted.".into());
+        } else {
+            self.print_feedback_seen = None;
         }
     }
 
@@ -67,6 +143,8 @@ impl SheetApp {
     /// Polls printing feedback. Called once per frame from [`Self::logic`]; the direct calls in
     /// `tests/native_print.rs` deliberately bypass the lifecycle to test this helper alone.
     pub fn poll_printing(&mut self, ctx: &egui::Context) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_print_render(ctx);
         self.printing.poll(ctx);
         if self.printing.message == self.print_feedback_seen {
             return;
