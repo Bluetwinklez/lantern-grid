@@ -445,11 +445,7 @@ fn read_table(cx: &mut Ctx<'_>, x: &El, cache: &CacheIn, id: u32) -> Option<Pivo
     if x.path(&["filters", "filter"]).is_some() {
         cx.warn(format!("PivotTable \"{}\": label/value filters are not supported", pt.name));
     }
-    // Kept with the table; the report Lantern Grid writes on refresh does not show them yet.
     pt.calculated_items = cache.calc_items.clone();
-    if !pt.calculated_items.is_empty() {
-        cx.warn(format!("PivotTable \"{}\": calculated items are kept but not shown when the report is refreshed", pt.name));
-    }
 
     let mut filters: Vec<PivotFilter> = Vec::new();
 

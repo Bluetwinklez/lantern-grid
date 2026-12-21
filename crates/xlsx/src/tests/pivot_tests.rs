@@ -677,7 +677,48 @@ fn calculated_items_are_read_from_the_cache() {
         "{:?}",
         report.warnings
     );
-    assert!(report.warnings.iter().any(|w| w.contains("calculated items are kept")), "{:?}", report.warnings);
+    assert!(!report.warnings.iter().any(|w| w.contains("calculated items")), "{:?}", report.warnings);
+}
+
+/// Calculated items are written where Excel keeps them: after their field's shared items, marked
+/// `f`, with the formulas in the cache; and they are read back as they were.
+#[test]
+fn calculated_items_round_trip() {
+    let mut wb = Workbook::new();
+    let sheet = wb.sheet_mut(0).unwrap();
+    for (row, (region, sales)) in [("Region", None), ("East", Some(10.0)), ("West", Some(5.0)), ("North & Co", Some(2.0))].into_iter().enumerate() {
+        sheet.set_value(CellRef::new(row as u32, 0), Value::from(region));
+        sheet.set_value(CellRef::new(row as u32, 1), sales.map_or_else(|| Value::from("Sales"), Value::Number));
+    }
+    let items = vec![
+        PivotCalcItem { field: "Region".into(), name: "Both".into(), formula: "=East+West".into() },
+        PivotCalcItem { field: "Region".into(), name: "Rest".into(), formula: "='North & Co'*2".into() },
+    ];
+    let name = sheet.name.clone();
+    sheet.pivots.push(PivotTable {
+        id: 1,
+        name: "P".into(),
+        source: format!("{name}!$A$1:$B$4"),
+        anchor: at("D3"),
+        rows: vec![field("Region")],
+        values: vec![PivotValue { source_col: "Sales".into(), name: "Sum of Sales".into(), ..PivotValue::default() }],
+        last_range: Some(rr("D3:E9")),
+        calculated_items: items.clone(),
+        ..PivotTable::default()
+    });
+    let bytes = write_xlsx(&wb).unwrap();
+    let parts = unzip(&bytes);
+    let part = |name: &str| String::from_utf8(parts[name].clone()).unwrap();
+    let cache = part("xl/pivotCache/pivotCacheDefinition1.xml");
+    assert!(cache.contains(r#"count="5"><s v="East"/><s v="West"/><s v="North &amp; Co"/><s v="Both" f="1"/><s v="Rest" f="1"/></sharedItems>"#), "{cache}");
+    assert!(cache.contains(r#"<calculatedItems count="2"><calculatedItem formula="East+West">"#), "{cache}");
+    assert!(cache.contains(r#"<reference field="0" count="1"><x v="4"/></reference>"#), "{cache}");
+    let table = part("xl/pivotTables/pivotTable1.xml");
+    assert!(table.contains(r#"<item f="1" x="3"/>"#) && table.contains(r#"<item f="1" x="4"/>"#), "{table}");
+    // Records hold only the source's own items.
+    assert!(!part("xl/pivotCache/pivotCacheRecords1.xml").contains(r#"v="3""#));
+    let (back, report) = read_xlsx(&bytes).unwrap();
+    assert_eq!(back.sheet(0).unwrap().pivots[0].calculated_items, items, "{:?}", report.warnings);
 }
 
 #[test]

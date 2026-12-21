@@ -76,6 +76,8 @@ struct CField {
     group: Option<Group>,
     /// A calculated field's formula (without `=`); such fields aren't database fields.
     formula: Option<String>,
+    /// Formulas (without `=`) of the calculated items, the last of `items`.
+    calculated: Vec<String>,
 }
 
 impl CField {
@@ -85,6 +87,11 @@ impl CField {
             Some(g) => g.items.clone(),
             None => self.items.iter().map(label).collect(),
         }
+    }
+
+    /// Whether shared item `x` is a calculated item.
+    fn is_calculated(&self, x: usize) -> bool {
+        x < self.items.len() && x >= self.items.len().saturating_sub(self.calculated.len())
     }
 }
 
@@ -299,6 +306,7 @@ fn cache_fields(sh: &lantern_grid_model::Sheet, r: RangeRef) -> Vec<CField> {
             itemized: false,
             group: None,
             formula: None,
+            calculated: vec![],
         });
     }
     fields
@@ -371,6 +379,7 @@ fn group_cache_fields(fields: &mut Vec<CField>, axis: &[&PivotField], date_syste
                 itemized: false,
                 group: Some(make(*by)),
                 formula: None,
+                calculated: vec![],
             });
             prev = new;
         }
@@ -437,6 +446,12 @@ fn build_cache(wb: &Workbook, pt: &PivotTable, pivot_sheet: usize) -> Option<Cac
             cf.itemized = true;
         }
     }
+    // Calculated items need the items they are computed from (a date-grouped field takes none).
+    for ci in &pt.calculated_items {
+        if let Some(f) = find(&fields, &ci.field).and_then(|i| fields.get_mut(i)) {
+            f.itemized = true;
+        }
+    }
     for f in fields.iter_mut() {
         if f.group.is_some() {
             f.itemized = false;
@@ -498,7 +513,19 @@ fn build_cache(wb: &Workbook, pt: &PivotTable, pivot_sheet: usize) -> Option<Cac
             itemized: false,
             group: None,
             formula: Some(f.to_string()),
+            calculated: vec![],
         });
+    }
+    // Calculated items follow the source's items of their field.
+    for ci in &pt.calculated_items {
+        let formula = ci.formula.trim();
+        let formula = formula.strip_prefix('=').unwrap_or(formula).trim();
+        let Some(f) = find(&fields, &ci.field).and_then(|i| fields.get_mut(i)).filter(|f| f.itemized) else { continue };
+        if ci.name.trim().is_empty() || formula.is_empty() || f.items.len() >= MAX_ITEMS || f.items.iter().any(|v| same(&label(v), &ci.name)) {
+            continue;
+        }
+        f.items.push(Value::text(ci.name.as_str()));
+        f.calculated.push(formula.to_string());
     }
     Some(Cache { fields, axis_map, source_xml, records })
 }
@@ -607,8 +634,12 @@ fn cache_xml(c: &Cache, records_rid: Option<&str>, sys: DateSystem, refresh_on_l
             }
             if f.itemized {
                 let _ = write!(s, " count=\"{}\">", f.items.len());
-                for v in &f.items {
-                    s.push_str(&item_xml(v, sys, false));
+                for (x, v) in f.items.iter().enumerate() {
+                    if f.is_calculated(x) {
+                        let _ = write!(s, "<s v=\"{}\" f=\"1\"/>", esc_attr(&label(v)));
+                    } else {
+                        s.push_str(&item_xml(v, sys, false));
+                    }
                 }
                 s.push_str("</sharedItems>");
             } else {
@@ -633,8 +664,31 @@ fn cache_xml(c: &Cache, records_rid: Option<&str>, sys: DateSystem, refresh_on_l
         }
         s.push_str("</cacheField>");
     }
-    s.push_str("</cacheFields></pivotCacheDefinition>");
+    s.push_str("</cacheFields>");
+    write_calculated_items(&mut s, c);
+    s.push_str("</pivotCacheDefinition>");
     s
+}
+
+/// `<calculatedItems>`: each formula with the cache field and shared item it belongs to.
+fn write_calculated_items(s: &mut String, c: &Cache) {
+    let count: usize = c.fields.iter().map(|f| f.calculated.len()).sum();
+    if count == 0 {
+        return;
+    }
+    let _ = write!(s, "<calculatedItems count=\"{count}\">");
+    for (i, f) in c.fields.iter().enumerate() {
+        let first = f.items.len().saturating_sub(f.calculated.len());
+        for (k, formula) in f.calculated.iter().enumerate() {
+            let _ = write!(
+                s,
+                "<calculatedItem formula=\"{}\"><pivotArea cacheIndex=\"1\" outline=\"0\" fieldPosition=\"0\"><references count=\"1\"><reference field=\"{i}\" count=\"1\"><x v=\"{}\"/></reference></references></pivotArea></calculatedItem>",
+                esc_attr(formula),
+                first + k
+            );
+        }
+    }
+    s.push_str("</calculatedItems>");
 }
 
 /// A field's `<items>` order (cache item indexes): its manual order when it isn't auto-sorted
@@ -897,6 +951,9 @@ fn write_pivot_fields(s: &mut String, pt: &PivotTable, c: &Cache, layout: &Pivot
                 let _ = write!(s, "<item");
                 if let Some((_, n)) = captions.iter().find(|(il, _)| same(il, l)) {
                     let _ = write!(s, " n=\"{}\"", esc_attr(n));
+                }
+                if f.is_calculated(x) {
+                    s.push_str(" f=\"1\"");
                 }
                 let _ = write!(s, " x=\"{x}\"");
                 if hide.get(x).copied().unwrap_or(false) {

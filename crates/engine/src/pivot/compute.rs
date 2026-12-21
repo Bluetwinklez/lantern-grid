@@ -1,10 +1,12 @@
-use super::items::{Acc, ByValue, FieldItems, build_tree, collect_siblings, date_flags, is_collapsed, item_label};
+use std::collections::BTreeSet;
+
+use super::items::{Acc, ByValue, FieldItems, build_tree, collect_siblings, date_flags, distinct_labels, is_collapsed, item_label};
 use super::output::{
     AggMap, CellKind, ColKind, ColSpec, Ctx, Grid, Line, LineKind, Output, RowKind, ValSrc, caption, data_cols_exceed_sheet, flatten_cols,
 };
 use super::{
-    CalcSet, CellError, CellRef, HashMap, HashSet, MAX_AXIS_FIELDS, MAX_COLS, MAX_INDEXED_CELLS, MAX_VALUE_FIELDS, PivotDataCell, PivotDateGroup,
-    PivotField, PivotFilter, PivotFunc, PivotItemRef, PivotLayout, PivotShowAs, PivotTable, PivotValue, Source, Value, Workbook, read_source,
+    CalcSet, CellError, CellRef, HashMap, HashSet, MAX_AXIS_FIELDS, MAX_COLS, MAX_INDEXED_CELLS, MAX_VALUE_FIELDS, PivotCalcItem, PivotDataCell,
+    PivotDateGroup, PivotField, PivotFilter, PivotFunc, PivotItemRef, PivotLayout, PivotShowAs, PivotTable, PivotValue, Source, Value, Workbook, read_source,
 };
 
 /// Why Show Details turns a cell down when it isn't a value cell of a PivotTable (the front end
@@ -22,8 +24,12 @@ pub fn detail_records(wb: &Workbook, pt: &PivotTable, pivot_sheet: usize, row: u
     // Checked first: in a stale report even a cell that computes as a label may show a value.
     check_current(wb, pt, pivot_sheet, &out)?;
     let Some((rp, cp)) = probe.hit else { return Ok(None) };
-    let records =
+    let records: Vec<usize> =
         probe.paths.unwrap_or_default().into_iter().filter(|(_, r, c)| r.starts_with(&rp) && c.starts_with(&cp)).map(|(i, _, _)| i).collect();
+    // Every other value cell has records.
+    if records.is_empty() && !pt.calculated_items.is_empty() {
+        return Err("A calculated item has no records of its own to show.".into());
+    }
     Ok(Some((src, records)))
 }
 
@@ -88,6 +94,13 @@ struct AggregateInput<'a> {
     empty: bool,
 }
 
+impl AggregateInput<'_> {
+    /// The accumulators of a new group: one per value field, then one per calculated-field source.
+    fn accumulators(&self) -> Vec<Acc> {
+        self.vals.iter().map(|(_, v)| Acc::for_func(v.func)).chain(std::iter::repeat_n(Acc::default(), self.extra.len())).collect()
+    }
+}
+
 #[derive(Default)]
 struct AggregateData {
     row_items: Vec<FieldItems>,
@@ -132,14 +145,7 @@ fn aggregate_record(
     }
     for row_depth in 0..=row_path.len() {
         for col_depth in 0..=col_path.len() {
-            let accs = data.aggs.entry((row_path[..row_depth].to_vec(), col_path[..col_depth].to_vec())).or_insert_with(|| {
-                input
-                    .vals
-                    .iter()
-                    .map(|(_, v)| Acc::for_func(v.func))
-                    .chain(std::iter::repeat_n(Acc::default(), input.extra.len()))
-                    .collect::<Vec<_>>()
-            });
+            let accs = data.aggs.entry((row_path[..row_depth].to_vec(), col_path[..col_depth].to_vec())).or_insert_with(|| input.accumulators());
             for (acc, (source, _)) in accs.iter_mut().zip(input.vals) {
                 if let ValSrc::Col(column) = source {
                     acc.add(rec.get(*column).unwrap_or(&Value::Empty));
@@ -166,12 +172,125 @@ fn aggregate_record(
     if !input.cols.is_empty() && data_cols_exceed_sheet(data.col_leaves.len(), input.pt.grand_totals_rows, input.vals.len()) {
         return Err("The PivotTable report will not fit on the sheet.".into());
     }
-    // Each entry holds one accumulator per value field and calculated-field source column, so the
-    // width counts too: a handful of groups over hundreds of fields is large as well.
+    check_size(input, data)
+}
+
+/// Each entry holds one accumulator per value field and calculated-field source column, so the
+/// width counts too: a handful of groups over hundreds of fields is large as well.
+fn check_size(input: &AggregateInput<'_>, data: &AggregateData) -> Result<(), String> {
     if data.aggs.len() > 5_000_000 || data.aggs.len().saturating_mul(input.vals.len() + input.extra.len()) > MAX_ACCUMULATORS {
         return Err("The PivotTable report is too large.".into());
     }
     Ok(())
+}
+
+/// Adds the table's calculated items to the aggregated records, as Excel does: each is one more
+/// item of its field, its formula computed from the items it names in every innermost cell of the
+/// report, and the totals above those cells take it in. Items are computed in the order they are
+/// listed, so one may use those before it, and where one of a row field meets one of a column
+/// field the later formula gives the cell. Items of a field that is not on an axis don't show.
+fn add_calculated_items(input: &AggregateInput<'_>, data: &mut AggregateData) -> Result<(), String> {
+    for (nth, item) in input.pt.calculated_items.iter().enumerate() {
+        add_calculated_item(input, data, item, nth)?;
+    }
+    Ok(())
+}
+
+fn add_calculated_item(input: &AggregateInput<'_>, data: &mut AggregateData, item: &PivotCalcItem, nth: usize) -> Result<(), String> {
+    /// Most item names of one field a formula is matched against.
+    const MAX_NAMES: usize = 100_000;
+    let depth_in = |fields: &[(usize, &PivotField)]| fields.iter().position(|(_, f)| f.source_col.eq_ignore_ascii_case(&item.field));
+    let (on_rows, depth) = match (depth_in(input.rows), depth_in(input.cols)) {
+        (Some(depth), _) => (true, depth),
+        (None, Some(depth)) => (false, depth),
+        (None, None) => return Ok(()),
+    };
+    let (fields, fmts) = if on_rows { (input.rows, input.row_fmts) } else { (input.cols, input.col_fmts) };
+    let Some((column, field)) = fields.get(depth).copied() else { return Ok(()) };
+    if input.vals.iter().any(|(source, v)| {
+        matches!(source, ValSrc::Col(_))
+            && matches!(
+                v.func,
+                PivotFunc::Average | PivotFunc::DistinctCount | PivotFunc::StdDev | PivotFunc::StdDevP | PivotFunc::Var | PivotFunc::VarP
+            )
+    }) {
+        return Err("Averages, standard deviations, variances and distinct counts can't be used in a PivotTable with calculated items.".into());
+    }
+    let lower = item.name.to_ascii_lowercase();
+    if input.filters.iter().zip(input.filter_sets).any(|(f, set)| f.0 == column && set.as_ref().is_some_and(|s| !s.contains(&lower))) {
+        return Ok(());
+    }
+    let fmt = fmts.get(depth).map(String::as_str).unwrap_or("General");
+    // The items a formula may name, also those the filters leave out (they count as 0).
+    let mut names = distinct_labels(input.wb, input.src, column, field.date_group, MAX_NAMES);
+    if names.iter().any(|n| n.eq_ignore_ascii_case(&item.name)) {
+        return Ok(());
+    }
+    names.extend(input.pt.calculated_items.iter().filter(|c| c.field.eq_ignore_ascii_case(&item.field)).map(|c| c.name.clone()));
+    let formula = crate::pivot_calc::compile(&item.formula, &|n: &str| names.iter().find(|x| x.trim().eq_ignore_ascii_case(n.trim())).cloned());
+
+    let items = if on_rows { &mut data.row_items } else { &mut data.col_items };
+    let Some(items) = items.get_mut(depth) else { return Ok(()) };
+    // After the source's items when the field isn't sorted.
+    let first = input.src.rows.len().saturating_add(nth);
+    let id = items.intern(input.wb, &Value::text(item.name.as_str()), field.date_group, fmt, false, first);
+    let operands: Vec<Option<u32>> = formula.as_ref().map(|f| f.refs.iter().map(|n| items.find(n)).collect()).unwrap_or_default();
+
+    // The innermost cells where an item it names has records, with this item in its place. Sorted,
+    // so that the totals add up in the same order every time.
+    let mut cells: BTreeSet<(Vec<u32>, Vec<u32>)> = BTreeSet::new();
+    for (row, col) in data.aggs.keys().filter(|(row, col)| row.len() == input.rows.len() && col.len() == input.cols.len()) {
+        let Some(here) = (if on_rows { row } else { col }).get(depth) else { continue };
+        if operands.is_empty() || operands.contains(&Some(*here)) {
+            cells.insert(with_item(row, col, on_rows, depth, id));
+        }
+    }
+    for (row, col) in cells {
+        let sources: Vec<Option<&Vec<Acc>>> =
+            operands.iter().map(|o| o.and_then(|o| data.aggs.get(&with_item(&row, &col, on_rows, depth, o)))).collect();
+        let funcs = input
+            .vals
+            .iter()
+            .map(|(source, v)| matches!(source, ValSrc::Col(_)).then_some(v.func))
+            .chain(std::iter::repeat_n(Some(PivotFunc::Sum), input.extra.len()));
+        // A calculated field has no value of its own here: it is computed from the sums.
+        let values: Vec<Option<(Value, PivotFunc)>> = funcs
+            .enumerate()
+            .map(|(slot, func)| {
+                let func = func?;
+                let args: Vec<Value> =
+                    sources.iter().map(|accs| accs.and_then(|a| a.get(slot)).map(|a| a.result(func)).unwrap_or_default()).collect();
+                let value = match &formula {
+                    Ok(f) => crate::pivot_calc::eval(input.wb, f, &args),
+                    Err(_) => Value::Error(CellError::Name),
+                };
+                Some((value, func))
+            })
+            .collect();
+        for row_depth in 0..=row.len() {
+            for col_depth in 0..=col.len() {
+                let accs = data.aggs.entry((row[..row_depth].to_vec(), col[..col_depth].to_vec())).or_insert_with(|| input.accumulators());
+                for (acc, value) in accs.iter_mut().zip(&values) {
+                    if let Some((value, func)) = value {
+                        acc.add_item(value, *func);
+                    }
+                }
+            }
+        }
+        data.row_set.insert(row);
+        data.col_set.insert(col);
+        check_size(input, data)?;
+    }
+    Ok(())
+}
+
+/// The cell at (`row`, `col`) with `item` at `depth` of its row or column path.
+fn with_item(row: &[u32], col: &[u32], on_rows: bool, depth: usize, item: u32) -> (Vec<u32>, Vec<u32>) {
+    let (mut row, mut col) = (row.to_vec(), col.to_vec());
+    if let Some(slot) = (if on_rows { &mut row } else { &mut col }).get_mut(depth) {
+        *slot = item;
+    }
+    (row, col)
 }
 
 fn aggregate_source(input: AggregateInput<'_>, probe: &mut Option<&mut Probe>) -> Result<AggregateData, String> {
@@ -182,6 +301,9 @@ fn aggregate_source(input: AggregateInput<'_>, probe: &mut Option<&mut Probe>) -
     };
     for (ri, record) in input.src.rows.iter().enumerate() {
         aggregate_record(&input, &mut data, probe, ri, record)?;
+    }
+    if !input.empty {
+        add_calculated_items(&input, &mut data)?;
     }
     Ok(data)
 }

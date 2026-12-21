@@ -181,6 +181,8 @@ pub(super) struct Acc {
     mean: f64,
     m2: f64,
     err: Option<CellError>,
+    /// What calculated items add to a count: their formulas over counts need not be whole.
+    counted: f64,
     /// The values seen so far, kept only for a Distinct Count accumulator.
     distinct: Option<HashSet<String>>,
 }
@@ -239,11 +241,20 @@ impl Acc {
             _ => self.count += 1,
         }
     }
+    /// Adds the value of a calculated item, computed from results of `f`: a count grows by it,
+    /// anything else takes it in like one more value.
+    pub(super) fn add_item(&mut self, v: &Value, f: PivotFunc) {
+        match (f, v) {
+            (PivotFunc::Count | PivotFunc::CountNumbers, Value::Number(n)) => self.counted += n,
+            (PivotFunc::Count | PivotFunc::CountNumbers, _) => {}
+            _ => self.add(v),
+        }
+    }
     pub(super) fn result(&self, f: PivotFunc) -> Value {
         let n = self.nums as f64;
         match f {
-            PivotFunc::Count => return Value::number(self.count as f64),
-            PivotFunc::CountNumbers => return Value::number(n),
+            PivotFunc::Count => return Value::number(self.count as f64 + self.counted),
+            PivotFunc::CountNumbers => return Value::number(n + self.counted),
             PivotFunc::DistinctCount => return Value::number(self.distinct.as_ref().map_or(0, HashSet::len) as f64),
             _ => {}
         }

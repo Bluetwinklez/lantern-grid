@@ -821,6 +821,70 @@ fn a_calculated_field_cannot_use_distinct_count() {
     s.execute("pivot.addField", json!({"field": "Price", "area": "values", "func": "sum"})).unwrap();
 }
 
+/// Sets the last PivotTable's calculated items (they come from files; no command adds one).
+fn set_calculated_items(s: &mut Session, items: &[(&str, &str, &str)]) {
+    let d = s.doc_mut().unwrap();
+    let wb = std::sync::Arc::make_mut(&mut d.wb);
+    let si = wb.active_sheet();
+    wb.sheet_mut(si).unwrap().pivots.last_mut().unwrap().calculated_items = items
+        .iter()
+        .map(|(field, name, formula)| lantern_grid_model::PivotCalcItem { field: (*field).into(), name: (*name).into(), formula: (*formula).into() })
+        .collect();
+}
+
+#[test]
+fn calculated_items_show_in_the_report_and_its_totals() {
+    let mut s = sales();
+    s.execute("insert.pivotTable", json!({"rows": ["Region"], "values": ["Sales"]})).unwrap();
+    set_calculated_items(&mut s, &[("region", "Both", "=East+West"), ("Region", "Twice", "=Both*2-'North'"), ("Product", "Fruit", "=Apples")]);
+    s.execute("pivot.refresh", json!({})).unwrap();
+    let rows: Vec<(String, Value)> = (4..=9).map(|r| (text(&s, &format!("A{r}")), val(&s, &format!("B{r}")))).collect();
+    let want = [("Both", 700.0), ("East", 415.0), ("North", 135.0), ("Twice", 1265.0), ("West", 285.0), ("Grand Total", 2800.0)];
+    assert_eq!(rows, want.map(|(l, n)| (l.to_string(), Value::Number(n))));
+    // The formula applies in every cell, and an item another field has shows once that is used.
+    s.execute("pivot.addField", json!({"field": "Product", "area": "columns"})).unwrap();
+    let row = |s: &Session, label: &str| -> Vec<Value> {
+        let r = find_row(s, label).unwrap() + 1;
+        ["B", "C", "D", "E", "F"].iter().map(|c| val(s, &format!("{c}{r}"))).collect()
+    };
+    assert_eq!(["B4", "C4", "D4", "E4", "F4"].map(|a| text(&s, a)), ["Apples", "Fruit", "Pears", "Plums", "Grand Total"]);
+    assert_eq!(row(&s, "East"), [160.0, 160.0, 195.0, 60.0, 575.0].map(Value::Number));
+    assert_eq!(row(&s, "Both"), [330.0, 330.0, 240.0, 130.0, 1030.0].map(Value::Number));
+    // The report is current for GETPIVOTDATA and Show Details: a source item drills down, a
+    // calculated one has no records.
+    let p = pt(&s);
+    let sheet = s.doc().unwrap().wb.active_sheet();
+    let start = p.last_range.unwrap().start;
+    let wb = s.doc().unwrap().wb.clone();
+    let details = |label: &str| crate::pivot::detail_records(&wb, &p, sheet, find_row(&s, label).unwrap() - start.row, 1);
+    assert_eq!(details("East").unwrap().unwrap().1.len(), 2);
+    assert!(details("Both").unwrap_err().contains("calculated item"));
+}
+
+#[test]
+fn calculated_items_with_counts_filters_and_bad_formulas() {
+    let mut s = sales();
+    s.execute("insert.pivotTable", json!({"rows": ["Region"], "values": [{"field": "Sales", "func": "count"}, {"field": "Sales", "func": "max"}]})).unwrap();
+    set_calculated_items(&mut s, &[("Region", "Both", "=East+West"), ("Region", "Odd", "=South+1")]);
+    s.execute("pivot.refresh", json!({})).unwrap();
+    let cells = |s: &Session, label: &str| {
+        let r = find_row(s, label).unwrap() + 1;
+        (val(s, &format!("B{r}")), val(s, &format!("C{r}")))
+    };
+    assert_eq!(cells(&s, "Both"), (Value::Number(9.0), Value::Number(240.0)), "each function's own results");
+    assert_eq!(cells(&s, "Odd").1, Value::Error(CellError::Name), "no such item");
+    // A filter on the field hides the item, or an item it is made of (which then counts as 0).
+    set_calculated_items(&mut s, &[("Region", "Both", "=East+West")]);
+    s.execute("pivot.filter", json!({"field": "Region", "selected": ["East", "Both"]})).unwrap();
+    assert_eq!(cells(&s, "Both"), (Value::Number(5.0), Value::Number(120.0)));
+    assert!(find_row(&s, "West").is_none());
+    s.execute("pivot.filter", json!({"field": "Region", "selected": ["East", "West"]})).unwrap();
+    assert!(find_row(&s, "Both").is_none());
+    // Excel refuses functions a calculated item has no meaning for.
+    let err = s.execute("pivot.addField", json!({"field": "Units", "area": "values", "func": "average"})).unwrap_err().to_string();
+    assert!(err.contains("calculated items"), "{err}");
+}
+
 #[test]
 fn calculated_field_on_sums() {
     let mut s = sales();
