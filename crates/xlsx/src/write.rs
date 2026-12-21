@@ -147,6 +147,8 @@ pub struct Out {
     pub(crate) names: crate::array_formula::NameCache,
     /// The code of the Python cells written so far, in order: script `i` of the Python part.
     pub python_scripts: Vec<String>,
+    /// The table slicers written, with their names and caches.
+    pub slicers: crate::slicers::SlicerPlan,
 }
 
 impl Out {
@@ -331,6 +333,7 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
         functions,
         names: Default::default(),
         python_scripts: vec![],
+        slicers: crate::slicers::plan(wb),
     };
     out.kept.reserve_vml_blocks(wb);
     out.default_type("rels", "application/vnd.openxmlformats-package.relationships+xml");
@@ -346,9 +349,19 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
     let mut wb_rels = Rels::default();
     let (sheets_xml, kept, mut pivots) = write_sheets(wb, &mut out, active, &mut wb_rels);
 
-    let names = write_defined_names(wb, &kept, &out.chart_names);
+    let mut names = write_defined_names(wb, &kept, &out.chart_names);
+    names.push_str(&crate::slicers::defined_names(&out));
+    let slicer_ext = crate::slicers::write_caches(&mut out, &mut wb_rels);
 
-    let w = write_workbook_xml(WorkbookHeader { wb, active }, &sheets_xml, &names, &kept, &mut pivots, &mut wb_rels, out.needs_calc);
+    let w = write_workbook_xml(
+        WorkbookHeader { wb, active, slicer_ext: &slicer_ext },
+        &sheets_xml,
+        &names,
+        &kept,
+        &mut pivots,
+        &mut wb_rels,
+        out.needs_calc,
+    );
 
     // Workbook-level parts.
     let mut extra_fmts = pivots.number_formats(wb);
@@ -486,6 +499,8 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
 struct WorkbookHeader<'a> {
     wb: &'a Workbook,
     active: usize,
+    /// The workbook extension listing the table slicer caches ("" without slicers).
+    slicer_ext: &'a str,
 }
 
 fn write_workbook_xml(
@@ -497,7 +512,7 @@ fn write_workbook_xml(
     wb_rels: &mut Rels,
     needs_calc: bool,
 ) -> String {
-    let WorkbookHeader { wb, active } = header;
+    let WorkbookHeader { wb, active, slicer_ext } = header;
     let mut w = format!("{XML_DECL}<workbook xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_REL}\">");
     // A workbook read from a file keeps its <fileVersion> as it was: Excel trusts the saved values
     // only when appName is "xl" (#799). One without names Lantern Grid (#1699), and Excel recalculates it.
@@ -558,8 +573,8 @@ fn write_workbook_xml(
     w.push_str("/>");
     w.push_str(&pivots.workbook_xml(wb_rels));
     let exts = crate::passthrough::workbook_elements(wb, "ext");
-    if !exts.is_empty() {
-        let _ = write!(w, "<extLst>{exts}</extLst>");
+    if !exts.is_empty() || !slicer_ext.is_empty() {
+        let _ = write!(w, "<extLst>{slicer_ext}{exts}</extLst>");
     }
     w.push_str("</workbook>");
     w

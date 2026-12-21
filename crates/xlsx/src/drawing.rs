@@ -11,7 +11,9 @@ use std::fmt::Write as _;
 
 use lantern_xlsx::{Anchor as LanternAnchor, Drawing as LanternDrawing, Item as LanternItem, Marker as LanternMarker, Placement as LanternPlacement};
 use lantern_grid_core::{CellRef, MAX_COLS, MAX_ROWS};
-use lantern_grid_model::{Anchor, AnchorMode, Color, Image, Shape, ShapeFormat, ShapeKind, ShapeTextAlign, ShapeTextAnchor, Sheet, Theme};
+use lantern_grid_model::{
+    Anchor, AnchorMode, Color, Image, Shape, ShapeFormat, ShapeKind, ShapeTextAlign, ShapeTextAnchor, Sheet, Slicer, Theme,
+};
 
 use crate::IoError;
 use crate::read::Ctx;
@@ -208,6 +210,14 @@ pub fn read_drawing(cx: &mut Ctx<'_>, part: &str, sheet: &mut Sheet) -> Result<(
                 "graphicFrame" => {
                     let Some(gd) = obj.path(&["graphic", "graphicData"]) else { continue };
                     let uri = gd.attr("uri").unwrap_or("");
+                    if let Some(name) = gd.child("slicer").and_then(|e| e.attr("name")) {
+                        // Bound to its table once the slicer parts and caches are read
+                        // (`slicers::read_sheet`, `slicers::resolve`); the name waits in `caption`.
+                        let id = cx.next_object_id();
+                        let caption = name.to_string();
+                        sheet.slicers.push(Slicer { id, table: String::new(), column: String::new(), caption, anchor, selected: None, columns: 1 });
+                        continue;
+                    }
                     if let Some(rid) = gd.child("chart").and_then(|c| c.attr("id")) {
                         let Some(rel) = rels.iter().find(|r| r.id == rid) else {
                             cx.warn(format!("a chart without its chart part was skipped ({part}, object {n})"));
@@ -643,6 +653,8 @@ pub enum Obj<'a> {
     Image(&'a Image, String),
     Chart(&'a lantern_grid_model::Chart, String),
     Shape(&'a Shape),
+    /// A table slicer and its name in the workbook (`slicers::plan`).
+    Slicer(&'a Slicer, String),
 }
 
 /// The drawing part for a sheet's objects (relationship ids already assigned).
@@ -688,6 +700,18 @@ pub fn write_drawing(sheet: &Sheet, theme: &Theme, objs: &[Obj<'_>]) -> String {
                 let placement = to_placement(sheet, &sh.anchor);
                 let mut xml = String::new();
                 write_equation(&mut xml, sh, id, theme);
+                if let Some(object) = parse_lantern_fragment(&xml) {
+                    items.push(LanternItem::Anchor(LanternAnchor { placement, object, client_data: None }));
+                }
+            }
+            Obj::Slicer(sl, name) => {
+                let placement = to_placement(sheet, &sl.anchor);
+                let xml = format!(
+                    "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice xmlns:sle15=\"http://schemas.microsoft.com/office/drawing/2012/slicer\" Requires=\"sle15\"><xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name=\"{n}\"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>{}<a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/drawing/2010/slicer\"><sle:slicer xmlns:sle=\"http://schemas.microsoft.com/office/drawing/2010/slicer\" name=\"{n}\"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"0\" name=\"\"/><xdr:cNvSpPr><a:spLocks noTextEdit=\"1\"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr>{}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr><xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\"/><a:t>This shape represents a table slicer, which this application can't show.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent>",
+                    xfrm(&sl.anchor, "xdr:xfrm"),
+                    xfrm(&sl.anchor, "a:xfrm"),
+                    n = esc_attr(name)
+                );
                 if let Some(object) = parse_lantern_fragment(&xml) {
                     items.push(LanternItem::Anchor(LanternAnchor { placement, object, client_data: None }));
                 }

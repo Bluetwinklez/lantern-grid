@@ -150,7 +150,8 @@ pub(crate) fn keep_workbook(cx: &mut Ctx<'_>, ext_lst: Option<&El>, p: &mut Pres
     let mut lost = vec![];
     for ext in list.kids("ext") {
         let u = uri(ext);
-        if kept.iter().any(|k| k.eq_ignore_ascii_case(u)) {
+        // Table slicer caches are read from the workbook's relationships (`slicers`).
+        if kept.iter().any(|k| k.eq_ignore_ascii_case(u)) || u.eq_ignore_ascii_case(crate::slicers::WORKBOOK_EXT_URI) {
             continue;
         }
         let x = if u.eq_ignore_ascii_case(CALC_FEATURES_URI) { calc_features(ext) } else { rebuild(ext, WORKBOOK) };
@@ -177,7 +178,8 @@ pub(crate) fn read_sheet_ext(cx: &mut Ctx<'_>, ext: &El) {
         return;
     }
     let u = uri(ext);
-    if cx.sheet_exts.iter().any(|(k, _)| k.eq_ignore_ascii_case(u)) {
+    // Table slicers are read from the sheet's relationships (`slicers`).
+    if cx.sheet_exts.iter().any(|(k, _)| k.eq_ignore_ascii_case(u)) || u.eq_ignore_ascii_case(crate::slicers::SHEET_EXT_URI) {
         return;
     }
     match rebuild(ext, SHEET) {

@@ -113,11 +113,7 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
         _ => sheet.tables.clone(),
     };
     let mut overrides: BTreeMap<CellRef, String> = BTreeMap::new();
-    let tables: Vec<(&Table, Vec<String>)> = folded
-        .iter()
-        .filter(|t| t.range.height() > t.header_row as u32 + t.totals_row as u32 || (t.header_row && t.range.height() > t.totals_row as u32))
-        .map(|t| (t, table_columns(t)))
-        .collect();
+    let tables: Vec<(&Table, Vec<String>)> = folded.iter().filter(|t| table_written(t)).map(|t| (t, table_columns(t))).collect();
     for (t, cols) in &tables {
         if t.header_row {
             for (i, name) in cols.iter().enumerate() {
@@ -195,7 +191,8 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
     push_fragment_kids(&mut part.root, &rules_frag);
 
     let kept = build_sheet_printing(sheet, &mut part.features.print, &mut rels, out);
-    part.features.drawing = write_sheet_drawing_rel(wb, si, sheet, &mut rels, out);
+    let slicers = out.slicers.sheet(si).to_vec();
+    part.features.drawing = write_sheet_drawing_rel(wb, si, sheet, &slicers, &mut rels, out);
     let (legacy_rid, notes_frag) = write_sheet_notes_frag(sheet, si, &kept, &mut rels, out);
     part.features.legacy_drawing = legacy_rid;
 
@@ -213,8 +210,9 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
         }
     }
 
+    let slicer_rid = crate::slicers::write_sheet_part(sheet, &slicers, &mut rels, out);
     let mut ext_xml = String::new();
-    write_sheet_extensions(&mut ext_xml, sheet, &x14_cf);
+    write_sheet_extensions(&mut ext_xml, sheet, &x14_cf, slicer_rid.as_deref());
     push_fragment_kids(&mut part.root, &ext_xml);
 
     let mut xml = String::from_utf8(part.to_xml(&rows)).unwrap_or_default();
@@ -342,10 +340,29 @@ struct CellWriteInput<'a> {
     dynamic_range: Option<&'a RangeRef>,
 }
 
-fn write_sheet_extensions(s: &mut String, sheet: &Sheet, x14_cf: &str) {
-    // Excel 2010 extensions: conditional formats, then sparklines.
+/// Whether the writer writes table `t`: it needs a data row, or a header row alone.
+fn table_written(t: &Table) -> bool {
+    t.range.height() > t.header_row as u32 + t.totals_row as u32 || (t.header_row && t.range.height() > t.totals_row as u32)
+}
+
+/// Every table the writer writes, in writing order, with the `id` it gets and its column names
+/// as written (slicer caches name a table by that id).
+pub(crate) fn written_tables(wb: &Workbook) -> Vec<(&Table, u32, Vec<String>)> {
+    let mut id = 0u32;
+    let mut list = vec![];
+    for sheet in &wb.sheets {
+        for t in sheet.tables.iter().filter(|t| table_written(t)) {
+            id = id.saturating_add(1);
+            list.push((t, id, table_columns(t)));
+        }
+    }
+    list
+}
+
+fn write_sheet_extensions(s: &mut String, sheet: &Sheet, x14_cf: &str, slicer_rid: Option<&str>) {
+    // Excel 2010 extensions: conditional formats, then sparklines, then the table slicer list.
     let has_kept_exts = !crate::extlist::sheet_exts(sheet, "").is_empty();
-    let has_exts = !x14_cf.is_empty() || !sheet.sparklines.is_empty() || has_kept_exts;
+    let has_exts = !x14_cf.is_empty() || !sheet.sparklines.is_empty() || slicer_rid.is_some() || has_kept_exts;
     if has_exts {
         s.push_str("<extLst>");
     }
@@ -373,6 +390,9 @@ fn write_sheet_extensions(s: &mut String, sheet: &Sheet, x14_cf: &str) {
             );
         }
         s.push_str("</x14:sparklineGroups></ext>");
+    }
+    if let Some(rid) = slicer_rid {
+        s.push_str(&crate::slicers::sheet_ext(rid));
     }
     if has_exts {
         // Only a sheet with kept extensions scans what was just written for their URIs.
@@ -431,8 +451,15 @@ fn write_sheet_notes_frag(
     (legacy_rid, kept.elements(&controls))
 }
 
-fn write_sheet_drawing_rel(wb: &Workbook, si: usize, sheet: &Sheet, rels: &mut Rels, out: &mut Out) -> Option<String> {
-    if sheet.images.is_empty() && sheet.charts.is_empty() && sheet.shapes.is_empty() {
+fn write_sheet_drawing_rel(
+    wb: &Workbook,
+    si: usize,
+    sheet: &Sheet,
+    slicers: &[crate::slicers::PlannedSlicer],
+    rels: &mut Rels,
+    out: &mut Out,
+) -> Option<String> {
+    if sheet.images.is_empty() && sheet.charts.is_empty() && sheet.shapes.is_empty() && slicers.is_empty() {
         return None;
     }
     out.drawings += 1;
@@ -477,6 +504,11 @@ fn write_sheet_drawing_rel(wb: &Workbook, si: usize, sheet: &Sheet, rels: &mut R
     }
     for sh in &sheet.shapes {
         objs.push(Obj::Shape(sh));
+    }
+    for p in slicers {
+        if let Some(sl) = sheet.slicers.get(p.index) {
+            objs.push(Obj::Slicer(sl, p.name.clone()));
+        }
     }
     out.part(&format!("xl/drawings/drawing{dn}.xml"), Some(CT_DRAWING), crate::drawing::write_drawing(sheet, &wb.theme, &objs).into_bytes());
     if !drels.is_empty() {

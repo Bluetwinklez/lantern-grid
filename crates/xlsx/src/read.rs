@@ -61,6 +61,8 @@ pub struct Ctx<'a> {
     pub chart_parts: Vec<(u32, String)>,
     /// Cell elements read so far, across every sheet (capped by `sheet_read::MAX_CELLS`).
     pub cells: u64,
+    /// Tables read so far: (`id` in the file, model name). Slicer caches name tables by that id.
+    pub table_file_ids: Vec<(u32, String)>,
 }
 
 /// The most worksheets read from one workbook (as the XLS reader allows).
@@ -350,6 +352,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
         python: Default::default(),
         chart_parts: vec![],
         cells: 0,
+        table_file_ids: vec![],
     };
     let root_rels = cx.pkg.rels("")?;
     let wb_part = find_rel(&root_rels, "officeDocument").map(|r| r.target.clone()).unwrap_or_else(|| "xl/workbook.xml".into());
@@ -412,6 +415,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
         rel_by_id.entry(r.id.as_str()).or_insert(r);
     }
     let mut names = SheetNames::default();
+    let mut slicers_in = crate::slicers::SlicersIn::default();
     for (i, se) in sheet_els.iter().enumerate() {
         let name = se.attr("name").unwrap_or("").to_string();
         let rel = se.attr("id").and_then(|id| rel_by_id.get(id).copied()).cloned();
@@ -441,6 +445,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
                 (Sheet::new(name.clone()), Default::default())
             }
         };
+        crate::slicers::read_sheet(&mut cx, &rel.target, &mut sheet, wb.sheets.len(), &mut slicers_in)?;
         let mut external_pivots = vec![];
         legacy_formulas.push((wb.sheets.len(), std::mem::take(&mut cx.legacy_formulas)));
         match crate::pivot::read_pivots(&mut cx, &mut pivot_caches, &rel.target, &name) {
@@ -471,6 +476,9 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
     // PivotChart series whose references don't hold their cached points plot the cache.
     crate::chart::plot_pivot_caches(&mut wb, &cx.pivot_charts);
 
+    // Slicers bound to their tables; the names of their caches are not workbook names.
+    let slicer_caches = crate::slicers::resolve(&mut cx, &mut wb, &wb_rels, slicers_in)?;
+
     // Defined names. Chartex parts refer to their data through hidden `_xlchart.*` names.
     let mut chart_names: Vec<(String, String)> = vec![];
     if let Some(dn) = wb_xml.child("definedNames") {
@@ -485,7 +493,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
             };
             let text = d.text.trim();
             let lname = name.to_ascii_lowercase();
-            if lname == "_xlnm._filterdatabase" {
+            if lname == "_xlnm._filterdatabase" || slicer_caches.contains(&lname) {
                 continue;
             }
             if lname.starts_with("_xlchart.") {

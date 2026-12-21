@@ -448,6 +448,9 @@ fn read_sheet_notes_and_tables(cx: &mut Ctx<'_>, sp: &LanternSheetPart, rels: &[
     for (_, t) in tables {
         let mut model = parts::from_lantern_table(cx, &t);
         model.id = cx.next_object_id();
+        if let Some(file_id) = t.id {
+            cx.table_file_ids.push((file_id, model.name.clone()));
+        }
         sheet.tables.push(model);
     }
     if let Some(comments) = cx.pkg.lantern_mut().comments(sp).map_err(lantern_error)? {
@@ -1166,6 +1169,7 @@ mod tests {
             python: Default::default(),
             chart_parts: vec![],
             cells: 0,
+            table_file_ids: vec![],
             shared_formula_bytes: 0,
             legacy_formulas: vec![],
             pivot_charts: vec![],
