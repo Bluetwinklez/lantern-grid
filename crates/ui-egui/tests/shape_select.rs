@@ -95,8 +95,13 @@ fn a_selected_shape_shows_its_handles() {
     h.run_steps(2);
     button(&mut h, r.center(), true);
     button(&mut h, r.center(), false);
-    for at in [r.left_top(), r.center_top(), r.right_bottom()] {
-        assert!(handle_at(&h, at), "handle at {at:?}");
+    assert_eq!(h.state().selected_object.map(|o| o.id), Some(id));
+    // Where the shape is now: the installed fonts, scanned in the background, can arrive between
+    // two frames and move the grid a little.
+    h.run_steps(1);
+    let now = rect(&h, id);
+    for at in [now.left_top(), now.center_top(), now.right_bottom()] {
+        assert!(handle_at(&h, at), "handle at {at:?} (the shape was at {r:?})");
     }
 }
 

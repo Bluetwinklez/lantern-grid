@@ -1395,8 +1395,12 @@ mod trace_arrow_tests {
         let mut app = h_column();
         trace(&mut app, "formulas.traceError");
         let (_, before) = error_arrows(&mut app);
-        for id in ["view.zoom", "view.zoom100", "view.zoomToSelection"] {
-            app.run(id, json!({"percent": 150, "viewWidth": 1200.0, "viewHeight": 800.0})).unwrap();
+        for (id, params) in [
+            ("view.zoom", json!({"percent": 150})),
+            ("view.zoom100", json!({})),
+            ("view.zoomToSelection", json!({"viewWidth": 1200.0, "viewHeight": 800.0})),
+        ] {
+            app.run(id, params).unwrap();
         }
         app.run("view.zoom", json!({"percent": 150})).unwrap();
         let (geo, red) = error_arrows(&mut app);
