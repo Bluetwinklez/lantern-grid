@@ -141,7 +141,7 @@ fn sort_dialog_restores_initial_selection_after_header_toggle() {
     h.run_steps(2);
     h.get_by_label("My list has headers").click();
     h.run_steps(2);
-    h.get_by_label("Cancel").click();
+    h.get_by_label(" Cancel ").click();
     h.run_steps(2);
     let selection = &h.state().session.active().unwrap().selection;
     assert_eq!(selection.a1(), "B2");
@@ -156,7 +156,7 @@ fn sort_dialog_restores_initial_selection_after_confirming_with_header_toggle() 
     h.run_steps(2);
     h.get_by_label("My list has headers").click();
     h.run_steps(2);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(2);
     let selection = &h.state().session.active().unwrap().selection;
     assert_eq!(selection.a1(), "B2");
@@ -208,7 +208,7 @@ fn sort_dialog_keeps_the_worksheet_the_range_names() {
     assert_eq!(h.state().dialog.as_ref().map(|d| d.name.as_str()), Some("sort"));
     assert_eq!(h.state().session.active().unwrap().wb.active().unwrap().name, "Other", "the dialog shows the worksheet it sorts");
     assert_eq!(col(&h), "A");
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(2);
     let doc = h.state().session.active().unwrap();
     let qty =
@@ -264,7 +264,7 @@ fn sort_refuses_to_run_on_another_worksheet_and_stays_open() {
     h.run_steps(2);
     h.state_mut().session.execute("sheet.activate", json!({"sheet": 1})).unwrap();
     h.run_steps(2);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(2);
     let state = h.state();
     assert_eq!(state.dialog.as_ref().map(|d| d.name.as_str()), Some("sort"), "the dialog stays open with its levels");
@@ -288,7 +288,7 @@ fn sort_still_runs_after_its_worksheet_moves_to_another_position() {
     h.state_mut().session.execute("sheet.move", json!({"sheet": 0, "to": 1})).unwrap();
     h.run_steps(2);
     assert_eq!(h.state().session.active().unwrap().wb.active_sheet(), 1);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(2);
     assert!(h.state().dialog.is_none(), "the sort ran and the dialog closed");
     let sh = h.state().session.active().unwrap().wb.active().unwrap();
@@ -308,7 +308,7 @@ fn sort_refuses_a_different_worksheet_at_the_same_position() {
     h.state_mut().session.execute("home.deleteSheet", json!({"sheet": 0})).unwrap();
     h.run_steps(2);
     assert_eq!(h.state().session.active().unwrap().wb.active_sheet(), 0);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(2);
     assert_eq!(h.state().dialog.as_ref().map(|d| d.name.as_str()), Some("sort"));
     assert!(h.state().message.is_some(), "the refusal is explained");

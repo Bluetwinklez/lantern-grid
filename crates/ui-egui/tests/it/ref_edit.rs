@@ -173,7 +173,7 @@ fn enter_and_the_expand_button_restore_the_dialog_and_ok_runs_goal_seek() {
     click_at(&mut h, to.center());
     key(&mut h, Key::A, Modifiers::COMMAND);
     type_text(&mut h, "25");
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none());
     let b2 = h.state().session.active().unwrap().wb.active().unwrap().value(CellRef::parse("B2").unwrap());
@@ -433,7 +433,7 @@ fn a_deleted_sheet_is_not_taken_for_one_inserted_in_its_place() {
 
     // OK is refused rather than running unqualified references against another sheet.
     key(&mut h, Key::Escape, Modifiers::NONE);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_some(), "the dialog stays open");
     let message = h.state().message.as_ref().map(|m| m.1.clone()).unwrap_or_default();
@@ -473,7 +473,7 @@ fn data_analysis_refuses_ok_once_its_sheet_is_deleted() {
     h.state_mut().session.execute("home.deleteSheet", json!({"sheet": 0})).unwrap();
     h.run_steps(3);
     key(&mut h, Key::Escape, Modifiers::NONE);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_some(), "the dialog stays open");
     let message = h.state().message.as_ref().map(|m| m.1.clone()).unwrap_or_default();
@@ -494,7 +494,7 @@ fn ok_stays_refused_after_a_failed_ok_once_the_sheet_is_deleted() {
     let d = h.state_mut().dialog.as_mut().unwrap();
     d.values.insert("outputTo".into(), json!("range"));
     d.values.insert("output".into(), json!("not a reference"));
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_some(), "the failed OK leaves the dialog open");
     assert!(h.state().message.is_some(), "and says why");
@@ -505,7 +505,7 @@ fn ok_stays_refused_after_a_failed_ok_once_the_sheet_is_deleted() {
     h.state_mut().session.execute("home.deleteSheet", json!({"sheet": 0})).unwrap();
     h.run_steps(3);
     h.state_mut().dialog.as_mut().unwrap().values.insert("output".into(), json!("Rates!$H$1"));
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_some(), "the dialog stays open");
     let message = h.state().message.as_ref().map(|m| m.1.clone()).unwrap_or_default();
@@ -525,7 +525,7 @@ fn a_second_ok_after_a_failed_one_runs_on_the_dialogs_sheet() {
     let d = h.state_mut().dialog.as_mut().unwrap();
     d.values.insert("outputTo".into(), json!("range"));
     d.values.insert("output".into(), json!("not a reference"));
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_some());
     h.state_mut().message = None;
@@ -533,7 +533,7 @@ fn a_second_ok_after_a_failed_one_runs_on_the_dialogs_sheet() {
     h.state_mut().session.execute("sheet.activate", json!({"sheet": 1})).unwrap();
     h.run_steps(3);
     h.state_mut().dialog.as_mut().unwrap().values.insert("output".into(), json!("$H$1"));
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none(), "{:?}", h.state().message);
     let wb = &h.state().session.active().unwrap().wb;
@@ -780,7 +780,7 @@ fn ok_after_a_cross_sheet_pick_runs_goal_seek_with_the_quoted_sheet_name() {
     click_at(&mut h, to.center());
     key(&mut h, Key::A, Modifiers::COMMAND);
     type_text(&mut h, "25");
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none(), "{:?}", h.state().message);
     let wb = &h.state().session.active().unwrap().wb;
@@ -804,7 +804,7 @@ fn data_analysis_runs_on_a_range_picked_on_another_sheet() {
     let d = h.state_mut().dialog.as_mut().unwrap();
     d.values.insert("outputTo".into(), json!("range"));
     d.values.insert("output".into(), json!("$H$1"));
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none(), "{:?}", h.state().message);
     // The report is on the dialog's own sheet and read the other sheet's numbers: the mean of
@@ -830,7 +830,7 @@ fn enter_while_collapsed_only_expands_the_dialog() {
     click_button(&mut h, "Collapse dialog", 1);
     drag(&mut h, "B2", "B2");
     assert_eq!(field(&h, "changing"), "$B$2");
-    assert!(h.query_by_label("OK").is_none(), "the collapsed dialog shows no OK button");
+    assert!(h.query_by_label("   OK   ").is_none(), "the collapsed dialog shows no OK button");
     let b2 = |h: &H| h.state().session.active().unwrap().wb.active().unwrap().value(CellRef::parse("B2").unwrap()).as_f64();
     let undo_steps = |h: &H| h.state().session.active().unwrap().undo.len();
     let steps = undo_steps(&h);
@@ -840,7 +840,7 @@ fn enter_while_collapsed_only_expands_the_dialog() {
     assert_eq!(b2(&h), Some(1.0), "Goal Seek did not run");
     assert_eq!(undo_steps(&h), steps, "no undo step was added");
     // OK is what runs it.
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none());
     assert!((b2(&h).unwrap() - 7.0).abs() < 1e-6);
@@ -857,7 +857,7 @@ fn a_successful_analysis_to_a_new_sheet_leaves_that_sheet_active() {
     assert_eq!(field(&h, "range"), "$B$1:$B$6");
     key(&mut h, Key::Escape, Modifiers::NONE);
     assert_eq!(field(&h, "outputTo"), "newSheet", "New Worksheet Ply is the default output");
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none(), "{:?}", h.state().message);
     // The command added the report sheet and showed it; closing the dialog must not go back to
@@ -1007,7 +1007,7 @@ fn a_draft_that_cannot_be_saved_stops_a_confirm_after_a_cross_sheet_pick() {
 
     // The window's OK: the same, with the reason shown.
     h.state_mut().message = None;
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_some(), "the dialog stays open");
     assert!(h.state().message.is_some(), "the reason is shown");
@@ -1058,7 +1058,7 @@ fn the_windows_cancel_with_an_unsavable_draft_closes_the_dialog_and_says_why() {
     drag(&mut h, "A1", "A6");
     key(&mut h, Key::Escape, Modifiers::NONE);
     strand_a_draft(&mut h, id);
-    h.get_by_label("Cancel").click();
+    h.get_by_label(" Cancel ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none(), "Cancel closes the dialog whatever the draft's state");
     let message = h.state().message.clone().unwrap_or_default();
@@ -1086,7 +1086,7 @@ fn goal_seeks_cancel_with_an_unsavable_draft_closes_without_running() {
     key(&mut h, Key::A, Modifiers::COMMAND);
     type_text(&mut h, "25");
     strand_a_draft(&mut h, id);
-    h.get_by_label("Cancel").click();
+    h.get_by_label(" Cancel ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none(), "Cancel is not a confirmation: the dialog closes");
     let a2 = h.state().session.active().unwrap().wb.sheets[1].value(CellRef::parse("A2").unwrap());
@@ -1113,7 +1113,7 @@ fn a_sheet_deleted_and_another_inserted_in_one_batch_is_not_taken_for_a_rename()
     drag(&mut h, "C3", "C3");
     assert_eq!(field(&h, "changing"), "Fresh!$C$3", "the new sheet is not the dialog's own: picks carry its name");
     key(&mut h, Key::Escape, Modifiers::NONE);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_some(), "OK is refused");
     let message = h.state().message.as_ref().map(|m| m.1.clone()).unwrap_or_default();
@@ -1157,7 +1157,7 @@ fn ok_to_25(h: &mut H) {
     click_at(h, to.center());
     key(h, Key::A, Modifiers::COMMAND);
     type_text(h, "25");
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none(), "{:?}", h.state().message);
 }
@@ -1169,7 +1169,7 @@ fn replacement_is_refused(h: &mut H, index: usize) {
     drag(h, "C3", "C3");
     assert_eq!(field(h, "changing"), "Sheet1!$C$3", "the new sheet is not the dialog's own: picks carry its name");
     key(h, Key::Escape, Modifiers::NONE);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_some(), "OK is refused");
     let message = h.state().message.as_ref().map(|m| m.1.clone()).unwrap_or_default();
@@ -1273,7 +1273,7 @@ fn undoing_the_deletion_of_the_dialogs_sheet_brings_it_back_and_redoing_takes_it
     drag(&mut h, "A3", "A3");
     assert_eq!(field(&h, "changing"), "Rates!$A$3");
     key(&mut h, Key::Escape, Modifiers::NONE);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_some(), "OK is refused");
     let message = h.state().message.as_ref().map(|m| m.1.clone()).unwrap_or_default();
@@ -1376,7 +1376,7 @@ fn one_undo_step_that_replaces_an_empty_sheet_is_not_taken_for_a_rename() {
     drag(&mut h, "C3", "C3");
     assert_eq!(field(&h, "changing"), "Fresh!$C$3", "another sheet: not a rename");
     key(&mut h, Key::Escape, Modifiers::NONE);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_some(), "OK is refused");
     let message = h.state().message.as_ref().map(|m| m.1.clone()).unwrap_or_default();
@@ -1430,7 +1430,7 @@ fn solver_options_end_picking_into_a_box_the_view_hides() {
     h.run_steps(3);
     assert_eq!(h.query_all_by_label("Collapse dialog").count(), 0, "no reference box is shown");
     drag(&mut h, "C3", "C3");
-    h.get_by_label("Cancel").click();
+    h.get_by_label(" Cancel ").click();
     h.run_steps(3);
     assert_eq!(field(&h, "variables"), "$B$2:$B$3", "the selection made while the box was hidden is not a pick");
     // Picking ended when the box went: a later selection does not go into it either.
@@ -1517,7 +1517,7 @@ fn a_copy_of_the_dialogs_sheet_is_not_the_dialogs_sheet_once_the_original_is_del
     drag(&mut h, "C5", "C5");
     assert_eq!(field(&h, "changing"), "'Sheet1 (2)'!$C$5", "the copy is not the dialog's sheet once the original is gone");
     key(&mut h, Key::Escape, Modifiers::NONE);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_some(), "OK is refused");
     let message = h.state().message.as_ref().map(|m| m.1.clone()).unwrap_or_default();
@@ -1601,7 +1601,7 @@ fn solver_save_model_after_a_cross_sheet_pick_writes_the_dialogs_sheet() {
     h.state_mut().dialog.as_mut().unwrap().values.insert("modelRange".into(), json!("H1"));
     h.run_steps(2);
     pick_on_rates(&mut h, "C3");
-    h.get_by_label("Save").click();
+    h.get_all_by_label("Save").last().expect("Save").click();
     h.run_steps(3);
     let h1 = |h: &H, sheet: usize| h.state().session.active().unwrap().wb.sheets[sheet].value(CellRef::parse("H1").unwrap());
     assert!(!h1(&h, 0).is_empty(), "the model is written on the dialog's sheet");
@@ -1609,7 +1609,7 @@ fn solver_save_model_after_a_cross_sheet_pick_writes_the_dialogs_sheet() {
     assert_eq!(selection(&h).0, 0, "back on the dialog's sheet");
     // Saving where the model already is asks first; Replace, after another cross-sheet pick,
     // writes the dialog's sheet too.
-    h.get_by_label("Save").click();
+    h.get_all_by_label("Save").last().expect("Save").click();
     h.run_steps(3);
     assert!(h.query_by_label("Replace").is_some(), "the range holds the model: asked before replacing");
     pick_on_rates(&mut h, "C4");
@@ -1695,7 +1695,7 @@ fn ok_without_a_pick_runs_on_the_sheet_the_dialog_was_opened_on() {
     d.values.insert("range".into(), json!("B1:B6"));
     d.values.insert("outputTo".into(), json!("range"));
     d.values.insert("output".into(), json!("$H$1"));
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_none(), "{:?}", h.state().message);
     let wb = &h.state().session.active().unwrap().wb;
@@ -1713,7 +1713,7 @@ fn a_tool_chosen_on_another_sheet_takes_that_sheets_selection_with_its_name() {
     h.state_mut().session.execute("selection.set", json!({"range": "A1:A6"})).unwrap();
     h.state_mut().dialog.as_mut().unwrap().values.insert("pick".into(), json!("descriptive"));
     h.run_steps(2);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert_eq!(field(&h, "range"), "Rates!A1:A6", "the input range keeps the sheet it was selected on");
 }
@@ -1746,7 +1746,7 @@ fn the_opened_sheet_renamed_or_deleted_before_the_first_pick() {
     drag(&mut h, "A2", "A2");
     assert_eq!(field(&h, "changing"), "Rates!$A$2");
     key(&mut h, Key::Escape, Modifiers::NONE);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert!(h.state().dialog.is_some(), "the dialog stays open");
     let message = h.state().message.as_ref().map(|m| m.1.clone()).unwrap_or_default();

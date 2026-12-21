@@ -569,14 +569,14 @@ pub(super) fn ok_cancel_enabled(ui: &mut egui::Ui, confirm: &mut bool, open: &mu
             let t = crate::theme::Tokens::get(ui.ctx());
             let ok = ui.add_enabled(
                 enabled,
-                egui::Button::new(egui::RichText::new(lang.tr("OK")).color(t.on_accent)).min_size(egui::vec2(64.0, 0.0)).fill(t.accent),
+                egui::Button::new(egui::RichText::new(format!("   {}   ", lang.tr("OK"))).color(t.on_accent)).fill(t.accent),
             );
             // Consume Enter so a newly opened error message cannot dismiss itself (#2189).
             let enter = enabled && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
             if enabled && (ok.clicked() || enter) {
                 *confirm = true;
             }
-            if ui.add(egui::Button::new(lang.tr("Cancel")).min_size(egui::vec2(64.0, 0.0))).clicked() {
+            if ui.button(format!(" {} ", lang.tr("Cancel"))).clicked() {
                 *open = false;
             }
         });

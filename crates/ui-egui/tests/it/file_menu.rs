@@ -22,7 +22,7 @@ fn choose(h: &mut egui_kittest::Harness<'static, SheetApp>, label: &str) {
 }
 
 fn click(h: &mut egui_kittest::Harness<'static, SheetApp>, label: &str) {
-    h.get_by_role_and_label(egui::accesskit::Role::Button, label).click();
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, label).last().expect("button").click();
     h.run_steps(3);
 }
 
@@ -172,7 +172,7 @@ fn save_actions_include_the_cell_draft_and_close_keeps_the_unsaved_prompt() {
 /// Where the title bar's icon button for `name` is. Its icon has no text, so it is found by
 /// hovering along the title bar until its tooltip ("Save (⌘S)") shows.
 fn title_bar_button(h: &mut egui_kittest::Harness<'static, SheetApp>, name: &str) -> egui::Pos2 {
-    let autosave = h.get_by_label("AutoSave").rect();
+    let autosave = h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "AutoSave").rect();
     let tip = format!("{name} (");
     let mut x = autosave.right();
     while x < autosave.right() + 300.0 {
@@ -372,7 +372,7 @@ fn step_commands(h: &mut egui_kittest::Harness<'static, SheetApp>) -> Vec<egui::
 }
 
 fn click_commands(h: &mut egui_kittest::Harness<'static, SheetApp>, label: &str) -> Vec<egui::ViewportCommand> {
-    h.get_by_role_and_label(egui::accesskit::Role::Button, label).click();
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, label).last().expect("button").click();
     step_commands(h)
 }
 
@@ -720,7 +720,7 @@ fn save_a_copy_with_a_bare_name_asks_where_to_save_it() {
         h.run_steps(3);
         h.state_mut().dialog.as_mut().unwrap().values.insert("path".into(), serde_json::json!(path));
         h.run_steps(2);
-        h.get_by_label("OK").click();
+        h.get_by_label("   OK   ").click();
         h.run_steps(3);
         crate::support::wait_for_file_work(h);
     };

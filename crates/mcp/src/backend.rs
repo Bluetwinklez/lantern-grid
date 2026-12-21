@@ -144,9 +144,13 @@ impl Backend for Remote {
         let line = json!({"id": id, "method": method, "params": params}).to_string();
         // One retry with a fresh connection only if the line was not written yet (the app may have
         // restarted). Never resend after writing, or a slow command could run twice.
+        // A connection that was already open and that the app closed or reset is stale (the app
+        // restarted or dropped it): the request did not reach a live app, so it is sent again on a
+        // fresh one. A timeout is never retried.
+        let reused = self.conn.is_some();
         let reply = match self.roundtrip(&line) {
             Ok(r) => r,
-            Err(e) if !e.written => {
+            Err(e) if !e.written || (reused && is_stale(&e.err)) => {
                 self.conn = None;
                 self.roundtrip(&line).map_err(|e| {
                     self.conn = None;
@@ -173,4 +177,10 @@ impl Backend for Remote {
     fn describe(&self) -> String {
         format!("connected to the Lantern Grid app at {}", self.addr)
     }
+}
+
+/// Whether `err` says the peer had already closed or reset the connection.
+fn is_stale(err: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
+    matches!(err.kind(), BrokenPipe | ConnectionAborted | ConnectionReset | UnexpectedEof)
 }

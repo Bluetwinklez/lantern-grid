@@ -30,7 +30,7 @@ fn alt_i_s_opens_the_symbol_gallery_and_leaves_the_cell_alone() {
     h.run_steps(4);
     assert!(!h.state().session.journal.iter().any(|(id, _)| id == "insert.symbol"), "nothing is inserted until a symbol is picked");
     assert_eq!(h.state().ui.ribbon_tab, "Insert");
-    assert!(h.query_by_label("€").is_some(), "the Symbol gallery is open");
+    assert!(h.query_by_label("Insert €").is_some(), "the Symbol gallery is open");
 }
 
 #[test]
@@ -48,7 +48,7 @@ fn alt_i_s_expands_a_collapsed_ribbon_on_the_insert_tab() {
     }
     h.run_steps(4);
     assert!(!h.state().ui.ribbon_collapsed);
-    assert!(h.query_by_label("€").is_some(), "the Symbol gallery is open");
+    assert!(h.query_by_label("Insert €").is_some(), "the Symbol gallery is open");
     assert!(!h.state().session.journal.iter().any(|(id, _)| id == "insert.symbol"));
 }
 

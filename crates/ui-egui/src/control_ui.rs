@@ -214,7 +214,7 @@ pub fn question_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &m
             *open = false;
         }
         for (label, extra) in choices.iter().rev() {
-            if ui.button(lang.tr(label.as_str())).clicked() {
+            if ui.button(format!(" {} ", lang.tr(label.as_str()))).clicked() {
                 answer = Some(extra.clone());
             }
         }

@@ -25,7 +25,7 @@ fn harness(chrome: Chrome) -> egui_kittest::Harness<'static, SheetApp> {
 #[test]
 fn the_title_bar_and_file_tab_are_drawn_by_default() {
     let h = harness(Chrome::default());
-    assert!(h.query_by_label("AutoSave").is_some(), "the title bar is drawn");
+    assert!(h.query_all_by_label("AutoSave").next().is_some(), "the title bar is drawn");
     assert!(h.query_by_label("File").is_some(), "the File tab is drawn");
 }
 
@@ -51,7 +51,7 @@ fn without_the_file_tab_the_backstage_view_never_opens() {
     h.state_mut().open_backstage(Page::Print);
     h.run_steps(3);
     assert!(h.state().backstage.is_none(), "so is every page, Print and Save As included");
-    assert!(h.query_by_label("AutoSave").is_some(), "the title bar can stay on its own");
+    assert!(h.query_all_by_label("AutoSave").next().is_some(), "the title bar can stay on its own");
 }
 
 #[test]

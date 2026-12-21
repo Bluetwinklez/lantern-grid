@@ -481,6 +481,8 @@ mod tests {
     #[test]
     fn closed_documents_are_forgotten_without_painting_a_chart() {
         let mut h = harness(two_charts());
+        // Let the background font job finish: it clears the cache once when it lands.
+        h.run_steps(30);
         assert_eq!(h.state().chart_cache.lock().unwrap().docs(), 1);
         exec(&mut h, "file.new", json!({}));
         h.run_steps(4);

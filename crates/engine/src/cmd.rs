@@ -479,6 +479,7 @@ pub(crate) fn allowed_params(id: &str) -> Option<&'static [&'static str]> {
         "data.flashFill" => &["range", "cell", "sheet"],
 
         // formulas.rs
+        "formulas.calculationOptions" => &["mode", "iterative", "maxIterations", "maxChange", "precisionAsDisplayed"],
         "formulas.autoSum" => &["function", "range", "cell", "enter"],
         "formulas.insertFunction" => &["name"],
         "formulas.functions" => &["category", "search"],
@@ -918,16 +919,24 @@ pub(crate) fn allowed_params(id: &str) -> Option<&'static [&'static str]> {
     })
 }
 
+/// Commands whose accepted parameters are verified to be complete: an unknown key is an error.
+/// For every other command an unknown key is only logged until its list has been audited.
+const STRICT_PARAMS: &[&str] = &["cell.set"];
+
 pub(crate) fn validate_params(id: &str, params: &Json) -> Result<()> {
     let Some(allowed) = allowed_params(id) else {
         return Ok(());
     };
+    let strict = STRICT_PARAMS.contains(&id);
     let Some(obj) = params.as_object() else {
         return Err(bad(id, "parameters must be a JSON object"));
     };
     for key in obj.keys() {
         if !allowed.contains(&key.as_str()) {
-            return Err(bad(id, format!("unknown parameter `{key}`")));
+            if strict {
+                return Err(bad(id, format!("unknown parameter `{key}`")));
+            }
+            log::warn!("command `{id}`: unknown parameter `{key}` ignored");
         }
     }
     Ok(())

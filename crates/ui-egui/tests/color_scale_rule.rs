@@ -54,7 +54,7 @@ fn creates_a_three_colour_scale_with_per_stop_thresholds() {
     h.state_mut().run("home.insertSheet", json!({"name": "Two"})).unwrap();
     h.state_mut().run("selection.set", json!({"range": "B1:B2"})).unwrap();
     h.run_steps(2);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(6);
     assert!(h.state().dialog.is_none());
     let two = h.state_mut().run("home.manageRules", json!({"sheet": "Two"})).unwrap();
@@ -97,7 +97,7 @@ fn edits_an_existing_scale_in_place() {
         ]),
     );
     h.run_steps(2);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(6);
     assert!(h.state().dialog.is_none());
     assert_eq!(stops(&h), vec![(CfValueKind::Formula("$B$1".into()), Color::Rgb(0xABCABC)), (CfValueKind::Max, Color::Rgb(0xDEFDEF))]);
@@ -115,7 +115,7 @@ fn new_rule_still_creates_a_formula_rule() {
     assert_eq!(h.state().dialog.as_ref().unwrap().values["ruleType"], json!("formula"));
     h.state_mut().dialog.as_mut().unwrap().values.insert("formula".into(), json!("=A1>2"));
     h.run_steps(2);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(6);
     assert!(h.state().dialog.is_none());
     let rule = &h.state().session.active().unwrap().wb.active().unwrap().cond_formats[0].rule;
@@ -154,7 +154,7 @@ fn the_editor_widgets_drive_the_scale() {
     h.run_steps(2);
     assert_eq!(h.state().dialog.as_ref().unwrap().values["stops"][1]["value"], json!(75.0));
 
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(6);
     assert_eq!(
         stops(&h),
@@ -189,7 +189,7 @@ fn switching_three_to_two_to_three_uses_the_default_midpoint() {
 
     h.state_mut().dialog.as_mut().unwrap().values.insert("style".into(), json!("3color"));
     h.run_steps(2);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(6);
     assert!(h.state().dialog.is_none());
     assert_eq!(
@@ -218,7 +218,7 @@ fn edit_keeps_an_unchanged_theme_colour() {
     let rule = serde_json::to_value(&h.state().session.active().unwrap().wb.active().unwrap().cond_formats[0].rule).unwrap();
     h.state_mut().open_dialog("newFormattingRule", json!({"edit": 0, "rule": rule}));
     h.run_steps(6);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(6);
     assert!(h.state().dialog.is_none());
     assert_eq!(
@@ -236,7 +236,7 @@ fn an_empty_formula_keeps_ok_disabled() {
     h.run_steps(4);
     assert_eq!(h.state().dialog.as_ref().unwrap().values["ruleType"], json!("formula"));
     // No formula typed: OK (and Enter) must do nothing, or the rule never applies.
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(6);
     assert!(h.state().dialog.is_some(), "the dialog stays open for a formula");
     assert!(h.state().session.active().unwrap().wb.active().unwrap().cond_formats.is_empty());
@@ -251,7 +251,7 @@ fn an_unparseable_formula_is_refused_with_a_message() {
     h.run_steps(4);
     h.state_mut().dialog.as_mut().unwrap().values.insert("formula".into(), json!("=C1>"));
     h.run_steps(2);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(6);
     assert!(h.state().dialog.is_some(), "an invalid formula keeps the dialog open");
     let message = h.state().message.as_ref().map(|(_, m)| m.clone()).unwrap_or_default();
@@ -277,7 +277,7 @@ fn switching_a_numeric_stop_to_formula_needs_a_formula() {
     h.run_steps(2);
     let stops_json = h.state().dialog.as_ref().unwrap().values["stops"].as_array().unwrap().clone();
     assert_eq!(stops_json[0]["value"], json!(""), "a numeric value is not a formula");
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(6);
     assert!(h.state().dialog.is_some(), "a formula stop with no formula does not confirm");
     assert!(h.state().session.active().unwrap().wb.active().unwrap().cond_formats.is_empty());
@@ -291,7 +291,7 @@ fn switching_a_numeric_stop_to_formula_needs_a_formula() {
         ]),
     );
     h.run_steps(2);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(6);
     assert!(h.state().dialog.is_some(), "a blank formula does not confirm");
     assert!(h.state().session.active().unwrap().wb.active().unwrap().cond_formats.is_empty());
@@ -306,7 +306,7 @@ fn switching_a_numeric_stop_to_formula_needs_a_formula() {
         ]),
     );
     h.run_steps(2);
-    h.get_by_label("OK").click();
+    h.get_by_label("   OK   ").click();
     h.run_steps(6);
     assert!(h.state().dialog.is_none());
     assert_eq!(stops(&h), vec![(CfValueKind::Formula("$Z$1".into()), Color::Rgb(0x112233)), (CfValueKind::Max, Color::Rgb(0x778899))]);

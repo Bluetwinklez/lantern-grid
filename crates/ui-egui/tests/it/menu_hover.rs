@@ -46,7 +46,7 @@ fn hover_fill_under(h: &Harness, at: Pos2) -> bool {
 }
 
 fn check_item(h: &mut Harness, label: &str) {
-    let at = h.get_by_role_and_label(Role::Button, label).rect().center();
+    let at = h.get_all_by_role_and_label(Role::Button, label).last().expect("menu item").rect().center();
     assert!(!hover_fill_under(h, at), "{label} has no background before the pointer is on it");
     h.input_mut().events.push(Event::PointerMoved(at));
     h.run_steps(2);

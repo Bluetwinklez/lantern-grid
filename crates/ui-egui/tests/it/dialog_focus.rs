@@ -324,8 +324,8 @@ fn failed_rename_message_box_ok_dismisses_error_and_recovers() {
     assert!(h.state().dialog.is_some(), "rename dialog remains open behind message box");
 
     // `message_box` renders `"  OK  "` while `dialogs::show::ok_cancel` renders `"   OK   "`.
-    assert_eq!(h.query_all_by_label("OK").count(), 1, "message box OK button is uniquely selectable");
-    h.get_by_label("OK").click();
+    assert_eq!(h.query_all_by_label("  OK  ").count(), 1, "message box OK button is uniquely selectable");
+    h.get_by_label("  OK  ").click();
     h.run_steps(3);
 
     assert!(h.state().message.is_none(), "clicking message box OK dismisses the error");

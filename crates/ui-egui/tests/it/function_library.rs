@@ -33,7 +33,7 @@ fn input(h: &Harness, cell: &str) -> String {
 /// Clicks a button by its name (a tooltip also names an icon-only button, such as the formula
 /// bar's fx, which is not a button to accessibility).
 fn click(h: &mut Harness, label: &str) {
-    h.get_by_role_and_label(egui::accesskit::Role::Button, label).click();
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, label).next().expect("button").click();
     h.run_steps(3);
 }
 
@@ -55,7 +55,7 @@ fn autosum_is_a_big_split_button_then_the_categories_in_columns_of_three() {
     let h = formulas_tab(1440.0);
     let columns: [&[&str]; 3] =
         [&["Recently Used", "Financial", "Logical"], &["Text", "Date & Time", "Lookup & Reference"], &["Math & Trig", "More Functions"]];
-    let rect = |l: &str| h.get_by_role_and_label(egui::accesskit::Role::Button, l).rect();
+    let rect = |l: &str| h.get_all_by_role_and_label(egui::accesskit::Role::Button, l).next().expect("button").rect();
     for column in columns {
         for pair in column.windows(2) {
             let (a, b) = (rect(pair[0]), rect(pair[1]));
@@ -242,7 +242,7 @@ fn insert_function_has_its_title_and_a_working_category_list() {
     // OK starts the formula. The function counts as recently used once the formula is entered,
     // not before (the edit may still be cancelled, or there may be no cell to edit).
     pick(&mut h, &row("XLOOKUP", "Lookup & Reference"));
-    click(&mut h, "OK");
+    click(&mut h, "   OK   ");
     assert_eq!(editor_text(&h).as_deref(), Some("=XLOOKUP("));
     assert_ne!(h.state().session.prefs.recent_functions[0], "XLOOKUP");
 }

@@ -62,7 +62,7 @@ fn draft_cells(h: &Harness) -> Vec<String> {
 }
 
 fn click(h: &mut Harness, label: &str) {
-    h.get_by_label(label).click();
+    h.get_all_by_label(label).last().expect("control").click();
     h.run_steps(3);
 }
 
@@ -589,7 +589,7 @@ fn the_editor_fits_a_narrow_window() {
         assert!(screen.contains_rect(window), "the editor at {window:?} is outside the {size:?} window");
         // The editor's own controls (Delete is left out: the ribbon has one too).
         for label in ["Add Step", "Duplicate", "Check", "Run", "Step", "Continue", "Run to Here", "Stop", "Details", "Inputs", "Output", "Save"] {
-            let r = h.get_by_label(label).rect();
+            let r = h.get_all_by_label(label).last().expect("control").rect();
             assert!(screen.contains_rect(r), "{label} at {r:?} is outside the {size:?} window");
         }
     }

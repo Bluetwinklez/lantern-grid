@@ -588,7 +588,7 @@ fn palette(ui: &mut Ui, theme_colors: &[u32; 12], none_label: &str, more_colors:
             ui.label(egui::RichText::new(lang.tr("New")).small());
         });
         ui.horizontal(|ui| {
-            if ui.add(egui::Button::new(lang.tr("OK")).min_size(vec2(56.0, 0.0))).clicked() {
+            if ui.button(format!("  {}  ", lang.tr("OK"))).clicked() {
                 // A hex still being typed that is not a colour falls back to the picker's.
                 let c = parse_hex(&m.hex).unwrap_or_else(|| m.hsva.to_srgb());
                 let hex = hex_of(c);
@@ -652,7 +652,7 @@ pub fn message_box(app: &mut SheetApp, ctx: &egui::Context) {
         });
         ui.add_space(8.0);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.add(egui::Button::new(lang.tr("OK")).min_size(vec2(56.0, 0.0))).clicked() {
+            if ui.button(format!("  {}  ", lang.tr("OK"))).clicked() {
                 close = true;
             }
         });
