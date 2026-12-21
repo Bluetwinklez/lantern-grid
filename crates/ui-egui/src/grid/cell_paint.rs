@@ -417,7 +417,7 @@ mod icon_shape_tests {
     #[test]
     fn icon_sets_differ_by_shape_not_only_colour() {
         let shapes = |set: &str, n: usize| (0..n).map(|i| cf_icon_shape(set, i, n)).collect::<Vec<_>>();
-        use CfIconShape::*;
+        use CfIconShape::{Arrow, Circle, Cross, Diamond, Square, Triangle};
         assert_eq!(shapes("3TrafficLights1", 3), [Diamond, Triangle, Circle]);
         assert_eq!(shapes("3Symbols", 3), [Diamond, Triangle, Circle]);
         assert_eq!(shapes("4TrafficLights", 4), [Diamond, Triangle, Square, Circle]);
