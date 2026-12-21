@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::io::Cursor;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 
 use egui::TextureHandle;
@@ -23,6 +24,11 @@ const MIN_TEXTURE_SIDE: u32 = 64;
 /// the others are dropped, least recently drawn first, to keep the cache under it.
 const MAX_CACHE_BYTES: usize = 128 * 1024 * 1024;
 const MAX_CACHE_ITEMS: usize = 4096;
+/// Pictures decoded on workers at once; the rest wait for a slot.
+const MAX_PENDING: usize = 4;
+/// A picture of at most this many pixels decodes in about a millisecond: it is decoded where it
+/// is painted, so it shows in the first frame. Larger ones go to a worker.
+const INLINE_PIXELS: u64 = 1 << 20;
 
 /// A picture: its workbook, its object id there, and its size in bytes (object ids are per
 /// workbook, so two open workbooks can both have a picture 1).
@@ -39,6 +45,21 @@ struct Cache {
     bytes: usize,
     /// The open workbooks when the cache was last pruned.
     docs: Vec<u64>,
+    /// Pictures being decoded on a worker, and the side each is decoded for.
+    pending: HashMap<Key, Pending>,
+}
+
+struct Pending {
+    side: u32,
+    result: Receiver<Option<(egui::ColorImage, bool)>>,
+}
+
+/// What a worker decode has to say about a picture.
+enum Worker {
+    /// Decoded (or found undecodable): this is the result.
+    Done(Option<(egui::ColorImage, bool)>),
+    /// Still decoding, or waiting for a worker.
+    Busy,
 }
 
 struct Entry {
@@ -64,24 +85,74 @@ impl Cache {
             }
             keep
         });
+        self.pending.retain(|key, _| open.contains(&key.doc));
         self.docs = open.to_vec();
     }
 
-    /// The texture for picture `key` drawn with its longer side `want` pixels long.
+    /// The texture for picture `key` drawn with its longer side `want` pixels long, decoding it
+    /// here (wasm has no workers; tests).
+    #[cfg(any(test, target_arch = "wasm32"))]
     fn texture(&mut self, ctx: &egui::Context, key: Key, data: &[u8], want: u32) -> Option<TextureHandle> {
+        self.lookup(ctx, key, data, None, want)
+    }
+
+    /// The result of a worker decode of `data` for `side`, starting one when none runs.
+    fn on_worker(&mut self, ctx: &egui::Context, key: Key, data: &Arc<Vec<u8>>, side: u32) -> Worker {
+        if let Some(pending) = self.pending.get(&key)
+            && pending.side == side
+        {
+            let done = match pending.result.try_recv() {
+                Ok(result) => result,
+                Err(TryRecvError::Empty) => return Worker::Busy,
+                Err(TryRecvError::Disconnected) => None,
+            };
+            self.pending.remove(&key);
+            return Worker::Done(done);
+        }
+        // A decode for another size is no longer wanted.
+        self.pending.remove(&key);
+        if self.pending.len() >= MAX_PENDING {
+            return Worker::Busy;
+        }
+        let (sender, result) = channel();
+        let (bytes, wake) = (Arc::clone(data), ctx.clone());
+        let spawned = std::thread::Builder::new().name("picture-decode".into()).spawn(move || {
+            let _ = sender.send(decode(&bytes, side));
+            wake.request_repaint();
+        });
+        if spawned.is_err() {
+            // No worker to be had: decode here rather than never.
+            return Worker::Done(decode(data, side));
+        }
+        self.pending.insert(key, Pending { side, result });
+        Worker::Busy
+    }
+
+    /// The texture for picture `key` drawn with its longer side `want` pixels long. With `shared`
+    /// (the picture's bytes) the decode runs on a worker: until it is done this gives the texture
+    /// decoded for a smaller size, if any, else `None`, and painting never decodes.
+    fn lookup(&mut self, ctx: &egui::Context, key: Key, data: &[u8], shared: Option<&Arc<Vec<u8>>>, want: u32) -> Option<TextureHandle> {
         let frame = ctx.cumulative_frame_nr();
         let side = texture_side(want, ctx.input(|i| i.max_texture_side));
+        let mut smaller: Option<TextureHandle> = None;
         if let Some(entry) = self.entries.get_mut(&key) {
             entry.used = frame;
             if entry.side >= side {
                 return entry.texture.clone();
             }
+            smaller = entry.texture.clone();
         }
         // Not cached, or drawn larger than it was decoded for: decode it again at the new size.
+        let decoded = match shared {
+            Some(shared) if pixels(data).is_some_and(|n| n > INLINE_PIXELS) => match self.on_worker(ctx, key, shared, side) {
+                Worker::Done(result) => result,
+                Worker::Busy => return smaller,
+            },
+            _ => decode(data, side),
+        };
         if let Some(old) = self.entries.remove(&key) {
             self.bytes = self.bytes.saturating_sub(old.bytes);
         }
-        let decoded = decode(data, side);
         let bytes = decoded.as_ref().map_or(0, |(image, _)| image.pixels.len().saturating_mul(4));
         while self.entries.len() >= MAX_CACHE_ITEMS || self.bytes.saturating_add(bytes) > MAX_CACHE_BYTES {
             let oldest = self.entries.iter().filter(|(_, e)| e.used.saturating_add(1) < frame).min_by_key(|(_, e)| e.used).map(|(key, _)| *key);
@@ -122,7 +193,22 @@ fn texture_side(want: u32, gpu_max: usize) -> u32 {
 
 /// Decodes a picture to fit a `side` × `side` square, and says whether that is the whole picture
 /// (it was no larger, or `side` is as large as a texture may be).
+/// The picture's pixel count, from its header alone.
+fn pixels(data: &[u8]) -> Option<u64> {
+    let format = image::guess_format(data).ok()?;
+    let (w, h) = image::ImageReader::with_format(Cursor::new(data), format).into_dimensions().ok()?;
+    Some(u64::from(w) * u64::from(h))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Decodes run on this thread: painting must leave it alone.
+    static DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn decode(data: &[u8], side: u32) -> Option<(egui::ColorImage, bool)> {
+    #[cfg(test)]
+    DECODES.with(|n| n.set(n.get() + 1));
     let format = image::guess_format(data).ok()?;
     let (w, h) = image::ImageReader::with_format(Cursor::new(data), format).into_dimensions().ok()?;
     if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE || u64::from(w) * u64::from(h) > MAX_PIXELS {
@@ -161,7 +247,9 @@ pub(crate) fn texture(ctx: &egui::Context, doc: u64, image: &Image, rect: egui::
     let px = (rect.width().max(rect.height()) * ctx.pixels_per_point()).ceil();
     let want = if px.is_finite() && px > 0.0 { px.min(u32::MAX as f32) as u32 } else { 1 };
     let key = Key { doc, id: image.id, len: image.data.len() };
-    cache(ctx).lock().unwrap_or_else(std::sync::PoisonError::into_inner).texture(ctx, key, &image.data, want)
+    // Painting never decodes (wasm has no workers).
+    let shared = if cfg!(target_arch = "wasm32") { None } else { Some(&image.data) };
+    cache(ctx).lock().unwrap_or_else(std::sync::PoisonError::into_inner).lookup(ctx, key, &image.data, shared, want)
 }
 
 #[cfg(test)]
@@ -279,6 +367,40 @@ mod tests {
         assert_eq!(image::ImageReader::with_format(Cursor::new(&huge), image::ImageFormat::Png).into_dimensions().unwrap(), (20_000, 20_000));
         assert!(decode(&huge, 64).is_none());
         assert!(decode(&png(4, 2, [255, 0, 0, 255]), 64).is_some_and(|(i, complete)| i.size == [4, 2] && complete));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn painting_decodes_on_a_worker_and_keeps_the_smaller_texture_meanwhile() {
+        let ctx = egui::Context::default();
+        let mut cache = Cache::default();
+        let data = Arc::new(png(3000, 1000, [10, 120, 200, 255]));
+        let k = key(1, 1, &data);
+        let decodes = || DECODES.with(std::cell::Cell::get);
+        let before = decodes();
+        let wait = |cache: &mut Cache, want: u32, until: &dyn Fn(&TextureHandle) -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            loop {
+                if let Some(t) = cache.lookup(&ctx, k, &data, Some(&data), want).filter(|t| until(t)) {
+                    return t;
+                }
+                assert!(std::time::Instant::now() < deadline, "the worker never finished");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        };
+        assert!(cache.lookup(&ctx, k, &data, Some(&data), 300).is_none(), "nothing to show until the worker is done");
+        let small = wait(&mut cache, 300, &|_| true);
+        assert_eq!(small.size(), [384, 128]);
+        // Drawn larger: the smaller texture stands in while the larger one is decoded.
+        assert_eq!(cache.lookup(&ctx, k, &data, Some(&data), 900).map(|t| t.id()), Some(small.id()));
+        let larger = wait(&mut cache, 900, &|t| t.size() == [1024, 341]);
+        assert_ne!(larger.id(), small.id());
+        assert_eq!(decodes(), before, "no decode ran on the painting thread");
+        assert!(cache.pending.is_empty());
+        // The public paint-path entry point decodes nothing either.
+        let image = Image { id: 2, anchor: Default::default(), data: Arc::new(png(2000, 1000, [0, 0, 0, 255])), mime: "image/png".into(), alt: String::new() };
+        let _ = texture(&ctx, 1, &image, egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(64.0, 64.0)));
+        assert_eq!(decodes(), before);
     }
 
     fn crc32(bytes: &[u8]) -> u32 {

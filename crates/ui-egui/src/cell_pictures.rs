@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::io::Cursor;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex, Weak};
 
 use egui::{Color32, Painter, Rect, TextureHandle, pos2, vec2};
@@ -13,11 +14,32 @@ const MAX_PIXELS: u64 = 16_000_000;
 const MAX_CACHE_BYTES: usize = 64 * 1024 * 1024;
 // The byte budget controls texture memory; sparse entries have a separate modest bound.
 const MAX_CACHE_ITEMS: usize = 4096;
+/// Pictures decoded on workers at once; the rest wait (showing the placeholder) for a slot.
+const MAX_PENDING: usize = 4;
+/// A picture of at most this many pixels decodes in about a millisecond: it is decoded where it
+/// is painted, so it shows in the first frame. Larger ones go to a worker.
+const INLINE_PIXELS: u64 = 1 << 20;
 
 #[derive(Default)]
 struct Cache {
     entries: HashMap<usize, Entry>,
     bytes: usize,
+    /// Pictures being decoded on a worker, by the same key as `entries`.
+    pending: HashMap<usize, Pending>,
+}
+
+struct Pending {
+    // Like `Entry::source`: keeps the key's address from being reused while the worker runs.
+    source: Weak<CellPicture>,
+    result: Receiver<Option<egui::ColorImage>>,
+}
+
+/// What a worker decode has to say about a picture.
+enum Worker {
+    /// Decoded (or found undecodable): this is the result.
+    Done(Option<egui::ColorImage>),
+    /// Still decoding, or waiting for a worker: paint the placeholder.
+    Busy,
 }
 
 struct Entry {
@@ -31,7 +53,48 @@ struct Entry {
 }
 
 impl Cache {
+    /// The texture, decoding the picture here (wasm has no workers; tests).
+    #[cfg(any(test, target_arch = "wasm32"))]
     fn texture(&mut self, ctx: &egui::Context, picture: &Arc<CellPicture>) -> Option<TextureHandle> {
+        self.lookup(ctx, picture, false)
+    }
+
+    /// The texture, or `None` while the picture is decoded on a worker: painting never decodes.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn texture_deferred(&mut self, ctx: &egui::Context, picture: &Arc<CellPicture>) -> Option<TextureHandle> {
+        self.lookup(ctx, picture, true)
+    }
+
+    /// The result of a worker decode of `picture`, starting one when none runs.
+    fn on_worker(&mut self, ctx: &egui::Context, key: usize, picture: &Arc<CellPicture>, format: image::ImageFormat) -> Worker {
+        if let Some(pending) = self.pending.get(&key) {
+            let done = match pending.result.try_recv() {
+                Ok(image) => image,
+                Err(TryRecvError::Empty) => return Worker::Busy,
+                Err(TryRecvError::Disconnected) => None,
+            };
+            self.pending.remove(&key);
+            return Worker::Done(done);
+        }
+        self.pending.retain(|_, p| p.source.strong_count() > 0);
+        if self.pending.len() >= MAX_PENDING {
+            return Worker::Busy;
+        }
+        let (sender, result) = channel();
+        let (data, wake) = (Arc::clone(picture), ctx.clone());
+        let spawned = std::thread::Builder::new().name("cell-picture-decode".into()).spawn(move || {
+            let _ = sender.send(decode_format(&data, format));
+            wake.request_repaint();
+        });
+        if spawned.is_err() {
+            // No worker to be had: decode here rather than never.
+            return Worker::Done(decode_format(picture, format));
+        }
+        self.pending.insert(key, Pending { source: Arc::downgrade(picture), result });
+        Worker::Busy
+    }
+
+    fn lookup(&mut self, ctx: &egui::Context, picture: &Arc<CellPicture>, defer: bool) -> Option<TextureHandle> {
         let frame = ctx.cumulative_frame_nr();
         let key = Arc::as_ptr(picture) as usize;
         if let Some(entry) = self.entries.get_mut(&key) {
@@ -62,7 +125,14 @@ impl Cache {
                 self.bytes = self.bytes.saturating_sub(entry.bytes);
             }
         }
-        let decoded = source.and_then(|(format, _)| decode_format(picture, format));
+        let decoded = match source {
+            Some((format, (w, h))) if defer && u64::from(w) * u64::from(h) > INLINE_PIXELS => match self.on_worker(ctx, key, picture, format) {
+                Worker::Done(image) => image,
+                Worker::Busy => return None,
+            },
+            Some((format, _)) => decode_format(picture, format),
+            None => None,
+        };
         let bytes = decoded.as_ref().map_or(0, |image| image.pixels.len() * 4);
         let texture = decoded.map(|image| ctx.load_texture("cell picture", image, egui::TextureOptions::LINEAR));
         self.bytes += bytes;
@@ -97,7 +167,15 @@ fn decode(picture: &CellPicture) -> Option<egui::ColorImage> {
     decode_format(picture, format)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Decodes run on this thread: painting must leave it alone.
+    static DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn decode_format(picture: &CellPicture, format: image::ImageFormat) -> Option<egui::ColorImage> {
+    #[cfg(test)]
+    DECODES.with(|n| n.set(n.get() + 1));
     let mut reader = image::ImageReader::with_format(Cursor::new(&picture.data), format);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
@@ -125,7 +203,12 @@ pub(crate) fn paint(painter: &Painter, cell: Rect, picture: &Arc<CellPicture>) {
     // Context-local handles must never leak between offscreen, native or browser
     // egui contexts, even when a workbook shares its Arc payload with another view.
     let cache = painter.ctx().data_mut(|data| data.get_temp_mut_or_default::<Arc<Mutex<Cache>>>(egui::Id::unique("lantern_grid.cell_pictures")).clone());
-    let texture = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).texture(painter.ctx(), picture);
+    let mut cache = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[cfg(not(target_arch = "wasm32"))]
+    let texture = cache.texture_deferred(painter.ctx(), picture);
+    #[cfg(target_arch = "wasm32")]
+    let texture = cache.texture(painter.ctx(), picture);
+    drop(cache);
     let painter = painter.with_clip_rect(cell.intersect(painter.clip_rect()));
     if let Some(texture) = texture {
         if let Some(rect) = fitted_rect(cell, texture.size()) {
@@ -185,6 +268,42 @@ mod tests {
         assert!(cache.bytes <= MAX_CACHE_BYTES);
         assert!(decode(&CellPicture { data: vec![], mime: "image/png".into(), alt: String::new() }).is_none());
         assert_eq!(decode(&red).ok_or("decode failed")?.pixels.first(), Some(&Color32::RED));
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn painting_decodes_nothing_and_shows_the_picture_once_a_worker_has() -> Result<(), Box<dyn std::error::Error>> {
+        let ctx = egui::Context::default();
+        // Large enough to go to a worker.
+        let green = {
+            let image = image::RgbaImage::from_pixel(1100, 1000, image::Rgba([0, 255, 0, 255]));
+            let mut bytes = Cursor::new(Vec::new());
+            image.write_to(&mut bytes, image::ImageFormat::Png)?;
+            Arc::new(CellPicture { data: bytes.into_inner(), mime: "image/png".into(), alt: "Large".into() })
+        };
+        let decodes = || DECODES.with(std::cell::Cell::get);
+        let before = decodes();
+        // The real paint path: the first frame shows the placeholder.
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0));
+        let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+            paint(ui.painter(), Rect::from_min_size(pos2(10.0, 10.0), vec2(80.0, 40.0)), &green);
+        });
+        out.textures_delta.clear();
+        assert_eq!(decodes(), before, "paint does not decode");
+        let mut cache = Cache::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let texture = loop {
+            if let Some(texture) = cache.texture_deferred(&ctx, &green) {
+                break texture;
+            }
+            assert!(std::time::Instant::now() < deadline, "the worker never finished");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        };
+        assert_eq!(texture.size(), [1100, 1000]);
+        assert_eq!(cache.texture_deferred(&ctx, &green).map(|t| t.id()), Some(texture.id()), "decoded once, then cached");
+        assert_eq!(decodes(), before, "every decode ran on a worker");
+        assert!(cache.pending.is_empty());
         Ok(())
     }
 }
