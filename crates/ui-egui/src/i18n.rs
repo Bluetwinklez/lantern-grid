@@ -203,11 +203,22 @@ impl Language {
     /// same English label (Russian: the Insert tab is «Вставка», the Insert button «Вставить»), its
     /// catalog keys the tab `Tab|name`; every other language falls back to the plain label.
     pub fn tr_tab(self, tab: &str) -> &str {
-        self.translated(&format!("Tab|{tab}")).unwrap_or_else(|| self.tr(tab))
+        // Memoized by the plain name, so drawing the tabs doesn't format a key every frame.
+        let tab_entry = Memo::of(&TAB_MEMO, self).lookup(tab, || self.catalog(&format!("Tab|{tab}")));
+        tab_entry.unwrap_or_else(|| self.tr(tab))
     }
 
-    /// The catalog entry for `text`, if this language has one.
+    /// The catalog entry for `text`, if this language has one. Labels are looked up every frame,
+    /// so each answer is kept in a hash map per language after its first catalog walk.
     fn translated(self, text: &str) -> Option<&'static str> {
+        if self == Self::En {
+            return None;
+        }
+        Memo::of(&MEMO, self).lookup(text, || self.catalog(text))
+    }
+
+    /// The catalog entry for `text`, from the language's catalog itself (a `match` or a table walk).
+    fn catalog(self, text: &str) -> Option<&'static str> {
         match self {
             Self::En => None,
             Self::Es => es::translate(text),
@@ -280,6 +291,36 @@ impl Language {
             Self::PtBr => Some((pt_functions::DESCRIPTIONS, pt_functions::ARGUMENTS)),
             _ => None,
         }
+    }
+}
+
+/// Catalog answers already looked up, one map per language (indexed by `Language as usize`).
+type MemoSlots = std::sync::OnceLock<Vec<std::sync::RwLock<std::collections::HashMap<String, Option<&'static str>>>>>;
+static MEMO: MemoSlots = std::sync::OnceLock::new();
+static TAB_MEMO: MemoSlots = std::sync::OnceLock::new();
+/// A language's memo stops growing here: messages that embed paths or values are looked up too.
+const MEMO_MAX: usize = 16_384;
+
+struct Memo(&'static std::sync::RwLock<std::collections::HashMap<String, Option<&'static str>>>);
+
+impl Memo {
+    fn of(slots: &'static MemoSlots, language: Language) -> Memo {
+        let slots = slots.get_or_init(|| Language::ALL.iter().map(|_| std::sync::RwLock::new(std::collections::HashMap::new())).collect());
+        // `ALL` lists every language, so the index is always in range; the first slot is a
+        // harmless fallback.
+        Memo(slots.get(language as usize).unwrap_or(&slots[0]))
+    }
+
+    fn lookup(&self, key: &str, find: impl FnOnce() -> Option<&'static str>) -> Option<&'static str> {
+        if let Some(found) = self.0.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(key) {
+            return *found;
+        }
+        let found = find();
+        let mut map = self.0.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if map.len() < MEMO_MAX {
+            map.insert(key.to_owned(), found);
+        }
+        found
     }
 }
 
@@ -466,6 +507,26 @@ mod tests {
                 assert!(table.windows(2).all(|pair| pair[0].0 < pair[1].0), "{language:?} function help is not sorted and unique");
                 for (english, translated) in table {
                     assert!(!translated.is_empty(), "{language:?}: empty translation of {english:?}");
+                }
+            }
+        }
+    }
+
+    /// The memoized lookup gives every key what the catalog gives, the first time and after.
+    #[test]
+    fn memoized_lookups_match_the_catalogs_for_all_keys() {
+        let mut keys: Vec<&str> = ja::CORE.iter().chain(ja::DIALOGS).chain(ja::EXTRA).map(|(english, _)| *english).collect();
+        keys.extend(["Tab|Insert", "Tab|Home", "Orientation", "No such label anywhere", "", "ctx|Label"]);
+        for language in Language::ALL {
+            for _pass in 0..2 {
+                for &key in &keys {
+                    assert_eq!(language.translated(key), language.catalog(key), "{language:?}: {key:?}");
+                    let expected = language.catalog(key).unwrap_or_else(|| key.rsplit_once('|').map_or(key, |(_, label)| label));
+                    assert_eq!(language.tr(key), expected, "{language:?}: {key:?}");
+                }
+                for tab in ["Home", "Insert", "Page Layout", "Formulas", "Data", "Review", "View", "Nonexistent"] {
+                    let expected = language.catalog(&format!("Tab|{tab}")).unwrap_or_else(|| language.tr(tab));
+                    assert_eq!(language.tr_tab(tab), expected, "{language:?}: tab {tab:?}");
                 }
             }
         }

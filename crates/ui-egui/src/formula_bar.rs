@@ -375,7 +375,7 @@ fn python_badge(app: &mut SheetApp, ui: &mut egui::Ui, t: &Tokens) -> Option<Rec
     ui.painter().galley(pill.center() - text.size() / 2.0, text, t.on_badge);
     let label = app.ui.language.tr("Python Mode").to_string();
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
-    let resp = resp.on_hover_text(crate::widgets::tip_text(ui, "Python Mode"));
+    let resp = crate::widgets::with_tip(resp, "Python Mode");
     if resp.clicked() {
         app.toggle_python_mode();
     }

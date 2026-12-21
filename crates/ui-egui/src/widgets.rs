@@ -58,6 +58,15 @@ pub(crate) fn tip_text(ui: &Ui, tip: &str) -> String {
     if text.chars().any(|c| theme::symbol_fallback(c).is_some()) { theme::available_text(ui, &text) } else { text }
 }
 
+/// Gives `resp` the ribbon tooltip for `tip`. The text (translation, shortcut, glyph check) is
+/// built only while the tooltip shows, not for every button every frame.
+pub(crate) fn with_tip(resp: Response, tip: &str) -> Response {
+    resp.on_hover_ui(|ui| {
+        let text = tip_text(ui, tip);
+        ui.label(text);
+    })
+}
+
 /// A flat square icon button with hover highlight and tooltip.
 pub fn icon_button(ui: &mut Ui, icon: Icon, color: Color32, tip: &str, size: egui::Vec2) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
@@ -71,7 +80,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, color: Color32, tip: &str, size: egu
     let enabled = ui.is_enabled();
     let name = tr(ui, tip).replace('\n', " ");
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &name));
-    resp.on_hover_text(tip_text(ui, tip))
+    with_tip(resp, tip)
 }
 
 /// A button for a character the interface inserts (the Symbol gallery). When the current font set
@@ -89,7 +98,7 @@ pub fn glyph_button(ui: &mut Ui, ch: char, tip: &str) -> Response {
     let name = tr(ui, tip).replace('\n', " ");
     let resp = ui.button(label);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &name));
-    resp.on_hover_text(tip_text(ui, tip))
+    with_tip(resp, tip)
 }
 
 /// A toggle-able small button (e.g. Bold) showing a checked state.
@@ -106,7 +115,7 @@ pub fn toggle_button(ui: &mut Ui, icon: Icon, on: bool, tip: &str) -> Response {
     let enabled = ui.is_enabled();
     let name = tr(ui, tip).replace('\n', " ");
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, &name));
-    resp.on_hover_text(tip_text(ui, tip))
+    with_tip(resp, tip)
 }
 
 /// Large ribbon button: 32px icon over a one- or two-line label.
@@ -125,7 +134,7 @@ pub fn big_button(ui: &mut Ui, icon: Icon, label: &str, tip: &str, dropdown: boo
     let name = label.replace('\n', " ");
     let enabled = ui.is_enabled();
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &name));
-    resp.on_hover_text(tip_text(ui, tip))
+    with_tip(resp, tip)
 }
 
 /// Large split button (Formulas › AutoSum): the icon runs the default action, the label and its
@@ -230,7 +239,7 @@ pub fn small_button_accent(ui: &mut Ui, icon: Icon, accent: Option<Color32>, lab
     let name = if label.is_empty() { tr(ui, tip) } else { label };
     let enabled = ui.is_enabled();
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
-    resp.on_hover_text(tip_text(ui, tip))
+    with_tip(resp, tip)
 }
 
 /// Small labelled toggle button (Use Relative References): drawn pressed while `on`. Its
@@ -252,7 +261,7 @@ pub fn small_toggle_button(ui: &mut Ui, icon: Icon, label: &str, tip: &str, on: 
     ui.painter().text(pos2(rect.left() + 24.0, rect.center().y), Align2::LEFT_CENTER, label, font, color);
     let enabled = ui.is_enabled();
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, on, label));
-    resp.on_hover_text(tip_text(ui, tip))
+    with_tip(resp, tip)
 }
 
 /// A split button: main part runs the default action, the arrow opens a menu.
@@ -278,7 +287,7 @@ pub fn split_button(ui: &mut Ui, icon: Icon, accent: Option<Color32>, tip: &str)
     m.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &name));
     let options = i18n::current(ui.ctx()).tr_fill("{name} options", &[("name", &name)]);
     a.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &options));
-    (m.on_hover_text(tip_text(ui, tip)).clicked(), a)
+    (with_tip(m, tip).clicked(), a)
 }
 
 /// A small ribbon split button with a label (Error Checking): the icon and label run the default
