@@ -179,10 +179,15 @@ fn title_bar_button(h: &mut egui_kittest::Harness<'static, SheetApp>, name: &str
         let at = egui::pos2(x, autosave.center().y);
         h.hover_at(at);
         h.run_steps(3);
-        // The button's accessible label carries its tooltip, so the node found may be the button
-        // itself rather than a tooltip at the pointer: aim at the node.
-        if let Some(node) = h.query_all_by_label_contains(&tip).min_by(|a, b| a.rect().center().y.total_cmp(&b.rect().center().y)) {
-            return node.rect().center();
+        // The tooltip is a node of its own, below the button: a click on it would miss the button.
+        // Aim at the button under the pointer, which is named without the shortcut.
+        if h.query_all_by_label_contains(&tip).next().is_some() {
+            return h
+                .get_all_by_role_and_label(egui::accesskit::Role::Button, name)
+                .map(|node| node.rect())
+                .find(|rect| rect.contains(at))
+                .unwrap_or_else(|| panic!("the {tip:?} tooltip belongs to the {name} button under the pointer"))
+                .center();
         }
         x += 6.0;
     }
