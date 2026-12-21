@@ -2,8 +2,9 @@
 //! Localhost JSON-lines control server. Each connection may send many requests; each line
 //! `{"id":…, "method":…, "params":…}` gets one reply line `{"id":…, "ok":…, …}`.
 //!
-//! The first line of a connection must authenticate with the app's token (#777; see
-//! `lantern_grid_mcp::control_auth`). A connection that doesn't, or later sends a line that isn't
+//! A connection must first authenticate with the app's token (#777; see
+//! `lantern_grid_mcp::control_auth`): a line with the token itself, or an `auth.hello` line that
+//! the server answers with a proof that it knows the token, then one with the client's proof. A connection that doesn't, or later sends a line that isn't
 //! JSON, is answered once and closed.
 //!
 //! The server only reads requests: a line that is not a JSON object with a string `method` (an
@@ -123,25 +124,37 @@ fn serve_listener_with(listener: TcpListener, token: Arc<str>, ctx: egui::Contex
     Ok(rx)
 }
 
-/// Read the connection's first line (at most [`control_auth::MAX_AUTH_LINE`] bytes, within
-/// `timeout` in total) and check the token. `true` when the peer may go on.
+/// Read the connection's handshake (one or two lines of at most [`control_auth::MAX_AUTH_LINE`]
+/// bytes, within `timeout` in total) and check it. `true` when the peer may go on.
 #[allow(clippy::disallowed_methods)] // the desktop app (native only): wasm never runs it
 fn authenticate(reader: &mut BufReader<TcpStream>, out: &mut TcpStream, token: &str, timeout: Duration) -> bool {
     let deadline = Instant::now().checked_add(timeout).unwrap_or_else(Instant::now);
-    let mut first = Vec::new();
-    let read = read_auth_line(reader, &mut first, deadline);
-    let verdict = match (read, std::str::from_utf8(&first)) {
-        (Ok(()), Ok(line)) if line.ends_with('\n') => control_auth::check_first_line(line, token),
-        _ => Err(json!({"ok": false, "error": "authentication required"})),
+    // The proofs name the port the client connected to.
+    let port = out.local_addr().map_or(0, |a| a.port());
+    let mut handshake = control_auth::Handshake::new(token, port);
+    let allowed = loop {
+        let mut line = Vec::new();
+        let read = read_auth_line(reader, &mut line, deadline);
+        let step = match (read, std::str::from_utf8(&line)) {
+            (Ok(()), Ok(line)) if line.ends_with('\n') => handshake.line(line),
+            _ => control_auth::Step::Refuse(control_auth::refusal()),
+        };
+        // After a first `Continue` the handshake only accepts or refuses, so this ends.
+        let (reply, verdict) = match step {
+            control_auth::Step::Continue(reply) => (reply, None),
+            control_auth::Step::Accept(reply) => (reply, Some(true)),
+            control_auth::Step::Refuse(reply) => (reply, Some(false)),
+        };
+        let _ = writeln!(out, "{reply}");
+        if let Some(allowed) = verdict {
+            break allowed;
+        }
     };
-    let allowed = verdict.is_ok();
-    let reply = verdict.unwrap_or_else(|e| e);
-    let _ = writeln!(out, "{reply}");
     let _ = reader.get_ref().set_read_timeout(None);
     allowed
 }
 
-/// Read the first line, at most [`control_auth::MAX_AUTH_LINE`] bytes, by `deadline`.
+/// Read one handshake line, at most [`control_auth::MAX_AUTH_LINE`] bytes, by `deadline`.
 ///
 /// The timeout goes on the handle the reader reads: on Windows a `try_clone` of the stream keeps
 /// its own, so one set on the writing half never fired (a silent peer held its thread forever).
@@ -413,6 +426,26 @@ mod tests {
         r.read_line(&mut line).unwrap();
         let v: Json = serde_json::from_str(&line).unwrap();
         assert_eq!((v["id"].clone(), v["result"].clone()), (json!(2), json!("ping")));
+    }
+
+    /// `Remote` connects without sending the token, and gives up on a server that can't prove
+    /// that it knows it.
+    #[test]
+    fn a_client_and_the_server_prove_the_token_to_each_other() {
+        use lantern_grid_mcp::{Backend, Remote};
+        let addr = spawn().to_string();
+        let mut remote = Remote::connect_with_token(&addr, TOKEN.into()).unwrap();
+        assert_eq!(remote.call("ping", json!({})).unwrap(), json!("ping"));
+        let err = Remote::connect_with_token(&addr, "ffffffffffffffffffffffffffffffff".into()).err().unwrap();
+        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied, "{err}");
+        // A proof the client can't give (here the server's own, sent back) is refused.
+        let nonce = control_auth::nonce();
+        let got = lines(
+            spawn(),
+            &format!("{}\n{{\"id\":1,\"method\":\"auth\",\"params\":{{\"proof\":\"00\"}}}}\n{{\"id\":2,\"method\":\"ping\"}}\n", control_auth::hello_line(0, &nonce)),
+        );
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!((&got[0]["ok"], &got[1]["ok"]), (&json!(true), &json!(false)));
     }
 
     #[test]

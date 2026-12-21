@@ -18,8 +18,16 @@ The control port is reachable by every program on the machine, and by a web page
   file 0600 on Unix). The path is printed on stderr. The token itself is never printed or logged.
 - Or choose the token yourself: `LANTERN_GRID_CONTROL_TOKEN=…` (preferred) or `--control-token …`
   (visible in the process list), at least 16 characters. The app then writes no file.
-- The first line of a connection must be
-  `{"id":0,"method":"auth","params":{"token":"…"}}`; the reply is
+- `lantern-grid-cli` and `Remote` never send the token, because another program could have taken
+  the port before the app did. They ask the app for a proof first:
+  `{"id":0,"method":"auth.hello","params":{"nonce":"<client nonce, 32 to 128 hex digits>"}}` →
+  `{"id":0,"ok":true,"result":{"nonce":"<server nonce>","proof":"<hex>"}}`, check it, and only then
+  send `{"id":0,"method":"auth","params":{"proof":"<hex>"}}`. The key is
+  PBKDF2-HMAC-SHA-256(token, `lantern-grid control <port>`, 20,000 rounds, 32 bytes); the proof is
+  HMAC-SHA-256(key, `<side>\n<client nonce>\n<server nonce>`) with `<side>` `server` or `client`.
+  A client that finds no valid proof disconnects. Prefer this in your own client.
+- A connection may instead start with the token itself:
+  `{"id":0,"method":"auth","params":{"token":"…"}}`. Either way the reply is
   `{"id":0,"ok":true,"result":{"authenticated":true}}`. Any other first line (a wrong or missing
   token, another method, text that isn't JSON such as an HTTP request, no line within 10 s, or
   one longer than 4 KiB) gets `{"ok":false,"error":"authentication required"}` and the

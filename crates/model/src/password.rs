@@ -173,6 +173,58 @@ impl PasswordHash {
     }
 }
 
+/// HMAC-SHA-256 with its key already taken in (RFC 2104).
+struct Hmac {
+    inner: sha2::Sha256,
+    outer: sha2::Sha256,
+}
+
+impl Hmac {
+    fn new(key: &[u8]) -> Hmac {
+        let mut block = [0u8; 64];
+        if key.len() > block.len() {
+            for (b, k) in block.iter_mut().zip(sha2::Sha256::digest(key).iter()) {
+                *b = *k;
+            }
+        } else {
+            for (b, k) in block.iter_mut().zip(key) {
+                *b = *k;
+            }
+        }
+        Hmac { inner: sha2::Sha256::new_with_prefix(block.map(|b| b ^ 0x36)), outer: sha2::Sha256::new_with_prefix(block.map(|b| b ^ 0x5c)) }
+    }
+
+    fn of(&self, message: &[u8]) -> [u8; 32] {
+        let inner = self.inner.clone().chain_update(message).finalize();
+        let digest = self.outer.clone().chain_update(inner.as_slice()).finalize();
+        let mut out = [0u8; 32];
+        for (o, b) in out.iter_mut().zip(digest.iter()) {
+            *o = *b;
+        }
+        out
+    }
+}
+
+/// The HMAC-SHA-256 of `message` under `key`.
+pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
+    Hmac::new(key).of(message)
+}
+
+/// A 256-bit key from `secret` (PBKDF2-HMAC-SHA-256, one block): `rounds` makes guessing a short
+/// secret from something computed with the key that many times slower.
+pub fn stretched_key(secret: &[u8], salt: &[u8], rounds: u32) -> [u8; 32] {
+    let mac = Hmac::new(secret);
+    let mut round = mac.of(&[salt, &1u32.to_be_bytes()].concat());
+    let mut key = round;
+    for _ in 1..rounds {
+        round = mac.of(&round);
+        for (k, r) in key.iter_mut().zip(&round) {
+            *k ^= r;
+        }
+    }
+    key
+}
+
 /// The base64 SHA-256 digest of `password`'s UTF-8 bytes.
 fn sha256_digest(password: &str) -> String {
     crate::b64::encode(&sha2::Sha256::digest(password.as_bytes()))
@@ -269,6 +321,23 @@ mod tests {
         let huge_salt = PasswordHash::Iterated { algorithm: "SHA-512".into(), hash, salt: "A".repeat(4 * MAX_STORED_BYTES), spin_count: 1 };
         assert!(huge_salt.verify("s3cret").is_err());
         Ok(())
+    }
+
+    #[test]
+    fn hmac_and_key_stretching_match_the_published_vectors() {
+        let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        // RFC 4231, cases 2 and 6 (a key longer than a block).
+        assert_eq!(
+            hex(&hmac_sha256(b"Jefe", b"what do ya want for nothing?")),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+        assert_eq!(
+            hex(&hmac_sha256(&[0xaa; 131], b"Test Using Larger Than Block-Size Key - Hash Key First")),
+            "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+        );
+        // PBKDF2-HMAC-SHA-256, "password"/"salt".
+        assert_eq!(hex(&stretched_key(b"password", b"salt", 1)), "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b");
+        assert_eq!(hex(&stretched_key(b"password", b"salt", 4096)), "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a");
     }
 
     #[test]

@@ -6,6 +6,12 @@
 //! `{"id":…,"method":"auth","params":{"token":"…"}}`, with the secret the app made at start. The
 //! app keeps it in memory and writes it to a file only the user can read (or the user chooses it
 //! with `LANTERN_GRID_CONTROL_TOKEN`); [`Remote`](crate::Remote) reads it from the same places.
+//!
+//! Any program can also listen on the port before the app does, and would be sent the token. So
+//! [`Remote`](crate::Remote) never sends it: it first asks the server to prove that it knows the
+//! token (`auth.hello` with a nonce), and then proves the same for itself. Each proof is an HMAC
+//! over both nonces, the port and the side it comes from, so none can be replayed, or relayed
+//! from the app on another port. A client that sends the token itself still works.
 
 use std::path::PathBuf;
 
@@ -16,10 +22,122 @@ use serde_json::{Value, json};
 pub const TOKEN_ENV: &str = "LANTERN_GRID_CONTROL_TOKEN";
 /// The method of the handshake line.
 pub const AUTH_METHOD: &str = "auth";
+/// The method of the line that asks the server for its proof, before the handshake line.
+pub const HELLO_METHOD: &str = "auth.hello";
 /// Shortest token the app accepts from the user (a made one has 256 bits).
 pub const MIN_TOKEN_LEN: usize = 16;
 /// Longest first line the app reads from a peer that hasn't authenticated yet.
 pub const MAX_AUTH_LINE: usize = 4096;
+
+/// Rounds the key of the proofs is stretched by. A stranger can ask for a proof, so a short token
+/// chosen by the user could be guessed against it: this makes each guess slow (the two sides
+/// compute it once per connection, in some milliseconds).
+const KEY_ROUNDS: u32 = 20_000;
+
+/// The proofs of one connection: what each side computes from the token and both nonces.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Proofs {
+    /// Sent by the server in its reply to [`HELLO_METHOD`].
+    pub server: String,
+    /// Sent by the client as `proof` in its [`AUTH_METHOD`] line.
+    pub client: String,
+}
+
+impl Proofs {
+    pub fn new(token: &str, port: u16, client_nonce: &str, server_nonce: &str) -> Proofs {
+        use lantern_grid_engine::model::password::{hmac_sha256, stretched_key};
+        let key = stretched_key(token.as_bytes(), format!("lantern-grid control {port}").as_bytes(), KEY_ROUNDS);
+        let proof = |side: &str| hex(&hmac_sha256(&key, format!("{side}\n{client_nonce}\n{server_nonce}").as_bytes()));
+        Proofs { server: proof("server"), client: proof("client") }
+    }
+}
+
+/// A value no one can predict, for one connection: 256 bits as hex, from the keys the operating
+/// system seeds the standard library's hash maps with.
+pub fn nonce() -> String {
+    use std::hash::{BuildHasher, Hasher, RandomState};
+    let words = [0u8; 4].map(|_| RandomState::new().build_hasher().finish().to_be_bytes());
+    hex(&words.concat())
+}
+
+/// Whether `s` can be a nonce: 32 to 128 hex digits.
+fn is_nonce(s: &str) -> bool {
+    (32..=128).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The line that asks the server for its proof.
+pub fn hello_line(id: u64, nonce: &str) -> String {
+    json!({"id": id, "method": HELLO_METHOD, "params": {"nonce": nonce}}).to_string()
+}
+
+/// Checks the server's reply to [`hello_line`] and gives the handshake line that proves the
+/// client in turn. `None` when the server didn't prove that it knows the token.
+pub fn answer_hello(id: u64, reply: &str, token: &str, port: u16, client_nonce: &str) -> Option<String> {
+    let reply: Value = serde_json::from_str(reply.trim()).ok()?;
+    let result = reply.get("result")?;
+    let server_nonce = result.get("nonce").and_then(Value::as_str).filter(|n| is_nonce(n) && *n != client_nonce)?;
+    let proofs = Proofs::new(token, port, client_nonce, server_nonce);
+    let given = result.get("proof").and_then(Value::as_str)?;
+    constant_time_eq(given.as_bytes(), proofs.server.as_bytes())
+        .then(|| json!({"id": id, "method": AUTH_METHOD, "params": {"proof": proofs.client}}).to_string())
+}
+
+/// What the server does with a line of a connection that hasn't authenticated yet.
+#[derive(Debug, PartialEq)]
+pub enum Step {
+    /// Send this reply and read another line.
+    Continue(Value),
+    /// Send this reply, then serve requests.
+    Accept(Value),
+    /// Send this reply and close the connection.
+    Refuse(Value),
+}
+
+/// The server's side of one connection's handshake.
+pub struct Handshake<'a> {
+    token: &'a str,
+    port: u16,
+    /// Set once the client has asked for the server's proof.
+    proofs: Option<Proofs>,
+}
+
+impl<'a> Handshake<'a> {
+    pub fn new(token: &'a str, port: u16) -> Handshake<'a> {
+        Handshake { token, port, proofs: None }
+    }
+
+    pub fn line(&mut self, line: &str) -> Step {
+        let msg: Value = serde_json::from_str(line.trim()).unwrap_or(Value::Null);
+        let id = || msg.get("id").cloned().unwrap_or(Value::Null);
+        let param = |key: &str| msg.get("params").and_then(|p| p.get(key)).and_then(Value::as_str);
+        let method = msg.get("method").and_then(Value::as_str);
+        if let Some(proofs) = &self.proofs {
+            let given = param("proof").unwrap_or("");
+            return if method == Some(AUTH_METHOD) && constant_time_eq(given.as_bytes(), proofs.client.as_bytes()) {
+                Step::Accept(json!({"id": id(), "ok": true, "result": {"authenticated": true}}))
+            } else {
+                Step::Refuse(refusal())
+            };
+        }
+        if method == Some(HELLO_METHOD) {
+            let Some(client_nonce) = param("nonce").filter(|n| is_nonce(n) && !self.token.is_empty()) else { return Step::Refuse(refusal()) };
+            let server_nonce = nonce();
+            let proofs = Proofs::new(self.token, self.port, client_nonce, &server_nonce);
+            let reply = json!({"id": id(), "ok": true, "result": {"nonce": server_nonce, "proof": proofs.server}});
+            self.proofs = Some(proofs);
+            return Step::Continue(reply);
+        }
+        match check_first_line(line, self.token) {
+            Ok(reply) => Step::Accept(reply),
+            Err(reply) => Step::Refuse(reply),
+        }
+    }
+}
+
+/// The reply for a refused connection: the same whatever was wrong.
+pub fn refusal() -> Value {
+    json!({"ok": false, "error": "authentication required"})
+}
 
 /// Compare two secrets without stopping at the first difference. Unequal lengths are unequal
 /// at once (the length of a token isn't secret).
@@ -46,7 +164,7 @@ pub fn hex(bytes: &[u8]) -> String {
     s
 }
 
-/// The handshake line a client sends first.
+/// The handshake line of a client that sends the token itself, as its first line.
 pub fn auth_line(id: u64, token: &str) -> String {
     json!({"id": id, "method": AUTH_METHOD, "params": {"token": token}}).to_string()
 }
@@ -55,7 +173,7 @@ pub fn auth_line(id: u64, token: &str) -> String {
 /// `Err` is the reply for a refused connection, which the caller sends and then closes. The
 /// refusal is the same whatever was wrong, so it tells a stranger nothing.
 pub fn check_first_line(line: &str, token: &str) -> Result<Value, Value> {
-    let refused = || json!({"ok": false, "error": "authentication required"});
+    let refused = refusal;
     let msg: Value = serde_json::from_str(line.trim()).map_err(|_| refused())?;
     if msg.get("method").and_then(Value::as_str) != Some(AUTH_METHOD) {
         return Err(refused());

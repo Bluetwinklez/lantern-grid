@@ -97,15 +97,30 @@ impl Remote {
         Err(last)
     }
 
-    /// The handshake every connection starts with: the app closes one that doesn't send the token first.
+    /// The handshake every connection starts with. The app proves that it knows the token before
+    /// this side proves the same; the token itself is never sent, so a program that took the
+    /// app's port learns nothing from it (see [`crate::control_auth`]).
     fn authenticate(conn: &mut (BufReader<TcpStream>, TcpStream), token: &str) -> std::io::Result<()> {
         let (reader, writer) = conn;
-        writer.write_all(crate::control_auth::auth_line(0, token).as_bytes())?;
-        writer.write_all(b"\n")?;
-        writer.flush()?;
-        let mut reply = String::new();
-        let n = std::io::Read::take(reader, 64 * 1024).read_line(&mut reply)?;
-        let ok = n > 0 && serde_json::from_str::<Value>(reply.trim()).ok().and_then(|v| v.get("ok").and_then(Value::as_bool)) == Some(true);
+        let port = writer.peer_addr()?.port();
+        let mut exchange = |line: String| -> std::io::Result<String> {
+            writer.write_all(line.as_bytes())?;
+            writer.write_all(b"\n")?;
+            writer.flush()?;
+            let mut reply = String::new();
+            std::io::Read::take(&mut *reader, 64 * 1024).read_line(&mut reply)?;
+            Ok(reply)
+        };
+        let nonce = crate::control_auth::nonce();
+        let hello = exchange(crate::control_auth::hello_line(0, &nonce))?;
+        let Some(auth) = crate::control_auth::answer_hello(0, &hello, token, port, &nonce) else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "what listens on this port didn't prove that it knows the control token, so nothing was sent to it (is it another program, an older version of the app, or is LANTERN_GRID_CONTROL_TOKEN or the token file for this port out of date?)",
+            ));
+        };
+        let reply = exchange(auth)?;
+        let ok = serde_json::from_str::<Value>(reply.trim()).ok().and_then(|v| v.get("ok").and_then(Value::as_bool)) == Some(true);
         if ok {
             Ok(())
         } else {

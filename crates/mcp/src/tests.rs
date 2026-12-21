@@ -467,6 +467,108 @@ fn cell_set_without_input_is_error() {
     assert_eq!(ok(&mut s, "get_cell", json!({"cell": "B2"}))["text"], "");
 }
 
+/// The app's side of a connection's handshake; whether the client was accepted. Panics when a
+/// client sends the token itself.
+fn serve_handshake(reader: &mut impl BufRead, writer: &mut impl Write, token: &str, port: u16) -> bool {
+    use crate::control_auth::{Handshake, Step};
+    let mut handshake = Handshake::new(token, port);
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+            return false;
+        }
+        assert!(!line.contains(token), "the token went over the connection");
+        let (reply, verdict) = match handshake.line(&line) {
+            Step::Continue(v) => (v, None),
+            Step::Accept(v) => (v, Some(true)),
+            Step::Refuse(v) => (v, Some(false)),
+        };
+        let _ = writeln!(writer, "{reply}");
+        let _ = writer.flush();
+        if let Some(accepted) = verdict {
+            return accepted;
+        }
+    }
+}
+
+/// A program that took the app's port gets no token out of a client: the client leaves when the
+/// proof is missing, wrong, or relayed from the app on another port.
+#[test]
+fn a_client_sends_nothing_to_a_server_without_proof() {
+    use crate::control_auth::{Handshake, Step};
+    const TOKEN: &str = "secret-token-0123456789";
+    type Impostor = fn(&str, u16) -> Value;
+    let impostors: [Impostor; 4] = [
+        |_, _| json!({"id": 0, "ok": true, "result": {"authenticated": true}}),
+        |_, _| json!({"ok": false, "error": "authentication required"}),
+        // The right shape, computed with a token that isn't the app's.
+        |hello, port| match Handshake::new("another-token-987654321", port).line(hello) {
+            Step::Continue(v) => v,
+            other => panic!("{other:?}"),
+        },
+        // The app's own answer, given for the port it really listens on.
+        |hello, port| match Handshake::new(TOKEN, port.wrapping_add(1)).line(hello) {
+            Step::Continue(v) => v,
+            other => panic!("{other:?}"),
+        },
+    ];
+    for (i, answer) in impostors.into_iter().enumerate() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut hello = String::new();
+            reader.read_line(&mut hello).unwrap();
+            let _ = writeln!(stream, "{}", answer(&hello, port));
+            // Whatever else the client sends before it leaves.
+            let mut rest = String::new();
+            let _ = std::io::Read::read_to_string(&mut reader, &mut rest);
+            (hello, rest)
+        });
+        let err = Remote::connect_with_token(&format!("127.0.0.1:{port}"), TOKEN.into()).err().expect("the client leaves");
+        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied, "{i}: {err}");
+        let (hello, rest) = server.join().unwrap();
+        assert!(!hello.contains(TOKEN), "{i}: {hello}");
+        assert_eq!(rest, "", "{i}: nothing follows an answer without proof");
+    }
+}
+
+#[test]
+fn the_handshake_accepts_only_the_clients_own_proof() {
+    use crate::control_auth::{Handshake, Proofs, Step, answer_hello, auth_line, hello_line, nonce, refusal};
+    const TOKEN: &str = "secret-token-0123456789";
+    let mine = nonce();
+    assert_eq!(mine.len(), 64);
+    assert_ne!(mine, nonce());
+    let hello = |h: &mut Handshake<'_>| match h.line(&hello_line(3, &mine)) {
+        Step::Continue(v) => v,
+        other => panic!("{other:?}"),
+    };
+    let mut server = Handshake::new(TOKEN, 7979);
+    let reply = hello(&mut server);
+    assert_eq!(reply["id"], 3);
+    let auth = answer_hello(4, &reply.to_string(), TOKEN, 7979, &mine).expect("the server knows the token");
+    assert!(matches!(server.line(&auth), Step::Accept(v) if v["id"] == 4 && v["ok"] == true));
+    // The same proof on another connection, the server's proof sent back, and the bare token
+    // after a hello are all refused.
+    let mut second = Handshake::new(TOKEN, 7979);
+    let reply = hello(&mut second);
+    assert_eq!(second.line(&auth), Step::Refuse(refusal()));
+    let mut third = Handshake::new(TOKEN, 7979);
+    hello(&mut third);
+    let echoed = json!({"id": 1, "method": "auth", "params": {"proof": reply["result"]["proof"]}}).to_string();
+    assert_eq!(third.line(&echoed), Step::Refuse(refusal()));
+    // A nonce that isn't one, or a server with no token, gets no proof.
+    assert_eq!(Handshake::new(TOKEN, 7979).line(&hello_line(1, "abc")), Step::Refuse(refusal()));
+    assert_eq!(Handshake::new("", 7979).line(&hello_line(1, &mine)), Step::Refuse(refusal()));
+    // A client that sends the token itself is still accepted.
+    assert!(matches!(Handshake::new(TOKEN, 7979).line(&auth_line(1, TOKEN)), Step::Accept(_)));
+    let proofs = Proofs::new(TOKEN, 7979, "a", "b");
+    assert_ne!(proofs.server, proofs.client);
+    assert_ne!(proofs, Proofs::new(TOKEN, 7980, "a", "b"));
+}
+
 #[test]
 fn remote_backend_over_tcp() {
     // A fake app: answers engine.execute by running a headless session; closes after the first
@@ -479,11 +581,8 @@ fn remote_backend_over_tcp() {
             let stream = stream.unwrap();
             let mut w = stream.try_clone().unwrap();
             let mut r = BufReader::new(stream);
-            // Every connection starts with the token, as the app requires.
-            let mut first = String::new();
-            r.read_line(&mut first).unwrap();
-            let hello = crate::control_auth::check_first_line(&first, "secret-token-0123456789").unwrap();
-            w.write_all(format!("{hello}\n").as_bytes()).unwrap();
+            // Every connection starts with the handshake, as the app requires.
+            assert!(serve_handshake(&mut r, &mut w, "secret-token-0123456789", port));
             loop {
                 let mut line = String::new();
                 if r.read_line(&mut line).unwrap_or(0) == 0 {
@@ -819,13 +918,10 @@ fn slow_server_yields_one_execution() {
             let exec_conn = Arc::clone(&exec_bg);
             std::thread::spawn(move || {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                if !serve_handshake(&mut reader, &mut stream, "test-token-0123456789", addr.port()) {
                     return;
                 }
-                let _ = writeln!(stream, r#"{{"id":0,"ok":true,"result":{{"authenticated":true}}}}"#);
-                let _ = stream.flush();
-                line.clear();
+                let mut line = String::new();
                 if reader.read_line(&mut line).unwrap_or(0) > 0 {
                     exec_conn.fetch_add(1, Ordering::SeqCst);
                     std::thread::sleep(Duration::from_millis(400));
