@@ -171,6 +171,13 @@ fn decrypt_message(name: &str, e: lantern_grid_xlsx::DecryptError) -> String {
 /// [`adopt_python`]) within the limits of [`enforce_python_limits`].
 fn open_plain(name: &str, bytes: &[u8], sniffed: lantern_grid_xlsx::Format, csv_as_text: bool) -> Result<(Workbook, Vec<String>, FileKind)> {
     let (mut wb, mut warnings, kind) = read_plain(name, bytes, sniffed, csv_as_text)?;
+    // A text file named like a workbook is still opened, as text; the person is told that the name and the content differ.
+    if sniffed == lantern_grid_xlsx::Format::Csv
+        && matches!(kind, FileKind::Csv | FileKind::Tsv)
+        && matches!(FileKind::from_path(name), Some(FileKind::Xlsx | FileKind::Xls | FileKind::Xlsb | FileKind::Ods))
+    {
+        warnings.insert(0, format!("'{name}' is plain text, not a workbook in the format its name says: it was opened as text. Save as .xlsx to keep your changes."));
+    }
     warnings.extend(crate::macros::load(&mut wb));
     crate::cmd::controls::load_action_names(&mut wb);
     warnings.extend(adopt_python(&mut wb));

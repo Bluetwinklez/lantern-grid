@@ -1159,6 +1159,21 @@ fn json_without_sheets_keeps_its_text_defaults() -> std::result::Result<(), Box<
     Ok(())
 }
 
+/// A text file named like a workbook still opens, as text, and says that its name and content differ; a real text name does not.
+#[test]
+fn text_named_like_a_workbook_opens_with_a_warning() {
+    for name in ["garbage.xlsx", "garbage.xls"] {
+        let (wb, warnings) = open_bytes(name, b"this is not a workbook\n").unwrap();
+        assert_eq!(wb.sheets.len(), 1, "{name}");
+        assert_eq!(wb.sheet(0).unwrap().value(CellRef::parse("A1").unwrap()), lantern_grid_core::Value::text("this is not a workbook"), "{name}");
+        assert!(warnings.first().is_some_and(|w| w.contains("is plain text, not a workbook")), "{name}: {warnings:?}");
+    }
+    let (_, warnings) = open_bytes("notes.csv", b"a,b\n1,2\n").unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let (_, warnings) = open_bytes("empty.xlsx", b"").unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
 /// A damaged package or native file is reported in plain words, not as a raw zip or JSON error.
 #[test]
 fn damaged_files_are_reported_in_plain_words() {
