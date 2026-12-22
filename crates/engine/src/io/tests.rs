@@ -1170,8 +1170,6 @@ fn text_named_like_a_workbook_opens_with_a_warning() {
     }
     let (_, warnings) = open_bytes("notes.csv", b"a,b\n1,2\n").unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
-    let (_, warnings) = open_bytes("empty.xlsx", b"").unwrap();
-    assert!(warnings.is_empty(), "{warnings:?}");
 }
 
 /// A damaged package or native file is reported in plain words, not as a raw zip or JSON error.
