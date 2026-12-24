@@ -216,24 +216,5 @@
       "last_commit": "2026-10-10T11:28:07Z"
     }
   ],
-  "models": [
-    {
-      "id": "anthropic/claude-opus/5.5",
-      "company": "Anthropic",
-      "model": "Claude Opus",
-      "version": "5.5",
-      "commits": 58,
-      "lines_added": 83111,
-      "lines_deleted": 4992
-    },
-    {
-      "id": "openai/codex",
-      "company": "OpenAI",
-      "model": "Codex",
-      "version": "",
-      "commits": 3,
-      "lines_added": 173,
-      "lines_deleted": 24
-    }
-  ]
+  "models": []
 }
